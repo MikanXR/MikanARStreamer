@@ -11,6 +11,7 @@
 		A1000102 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000002 /* ContentView.swift */; };
 		A1000103 /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000003 /* AppState.swift */; };
 		A1000104 /* CapabilityCheckView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000004 /* CapabilityCheckView.swift */; };
+		A1000105 /* ARCaptureController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000007 /* ARCaptureController.swift */; };
 		A1000110 /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A1000010 /* UIKit.framework */; };
 		A1000111 /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A1000011 /* SwiftUI.framework */; };
 		A1000112 /* ARKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A1000012 /* ARKit.framework */; };
@@ -22,6 +23,7 @@
 		A1000002 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		A1000003 /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppState.swift; sourceTree = "<group>"; };
 		A1000004 /* CapabilityCheckView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapabilityCheckView.swift; sourceTree = "<group>"; };
+		A1000007 /* ARCaptureController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ARCaptureController.swift; sourceTree = "<group>"; };
 		A1000005 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A1000006 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A1000010 /* UIKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UIKit.framework; path = Systems/Library/Frameworks/UIKit.framework; sourceTree = DEVELOPER_DIR; };
@@ -62,6 +64,7 @@
 				A1000002 /* ContentView.swift */,
 				A1000003 /* AppState.swift */,
 				A1000004 /* CapabilityCheckView.swift */,
+				A1000007 /* ARCaptureController.swift */,
 				A1000005 /* Info.plist */,
 				A1000006 /* Assets.xcassets */,
 			);
@@ -144,6 +147,7 @@
 				A1000102 /* ContentView.swift in Sources */,
 				A1000103 /* AppState.swift in Sources */,
 				A1000104 /* CapabilityCheckView.swift in Sources */,
+				A1000105 /* ARCaptureController.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
