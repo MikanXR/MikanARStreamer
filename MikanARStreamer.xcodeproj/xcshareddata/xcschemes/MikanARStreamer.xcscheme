@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Scheme
+   LastUpgradeVersion = "1600"
+   version = "1.7">
+   <BuildAction
+      parallelizeBuildables = "YES"
+      buildImplicitDependencies = "YES"
+      runPostActions = "NO">
+      <BuildActionEntries>
+         <BuildActionEntry
+            buildForTesting = "YES"
+            buildForRunning = "YES"
+            buildForProfiling = "YES"
+            buildForArchiving = "YES"
+            buildForAnalyzing = "YES">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "A1000400"
+               BuildableName = "Mikan AR Streamer.app"
+               BlueprintName = "MikanARStreamer"
+               ReferencedContainer = "container:MikanARStreamer.xcodeproj">
+            </BuildableReference>
+         </BuildActionEntry>
+      </BuildActionEntries>
+   </BuildAction>
+   <TestAction
+      buildConfiguration = "Debug"
+      selectedVariables = ""
+      shouldUseLaunchSchemeArgsEnv = "YES"
+      shouldAutocreateTestPlans = "YES">
+      <Testables />
+   </TestAction>
+   <LaunchAction
+      buildConfiguration = "Debug"
+      selectedVariant = "Standard"
+      launchedTab = "0"
+      launchStyle = "0"
+      useCustomWorkingDirectory = "NO"
+      ignoresPersistentState = "YES"
+      runPostActions = "NO">
+      <BuildableProductRunnable
+         runnableType = "local">
+         <BuildableReference
+            BuildableIdentifier = "primary"
+            BlueprintIdentifier = "A1000400"
+            BuildableName = "Mikan AR Streamer.app"
+            BlueprintName = "MikanARStreamer"
+            ReferencedContainer = "container:MikanARStreamer.xcodeproj">
+         </BuildableReference>
+      </BuildableProductRunnable>
+   </LaunchAction>
+   <ProfileAction
+      buildConfiguration = "Release"
+      shouldUseLaunchSchemeArgsEnv = "YES"
+      savedToolIdentifier = ""
+      disabled = "YES">
+      <BuildableProductRunnable
+         runnableType = "local">
+         <BuildableReference
+            BuildableIdentifier = "primary"
+            BlueprintIdentifier = "A1000400"
+            BuildableName = "Mikan AR Streamer.app"
+            BlueprintName = "MikanARStreamer"
+            ReferencedContainer = "container:MikanARStreamer.xcodeproj">
+         </BuildableReference>
+      </BuildableProductRunnable>
+   </ProfileAction>
+   <AnalyzeAction
+      buildConfiguration = "Debug">
+   </AnalyzeAction>
+   <ArchiveAction
+      buildConfiguration = "Release"
+      revealArchiveInOrganizer = "YES">
+   </ArchiveAction>
+</Scheme>
