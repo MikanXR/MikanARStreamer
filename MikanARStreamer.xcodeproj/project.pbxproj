@@ -21,23 +21,32 @@
 		A1000114 /* XCTest.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A1000014 /* XCTest.framework */; };
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+		A1000801 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A1000500 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A1000400;
+			remoteInfo = MikanARStreamer;
+		};
+/* End PBXContainerItemProxy section */
+
 /* Begin PBXFileReference section */
 		A1000001 /* MikanARStreamerApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MikanARStreamerApp.swift; sourceTree = "<group>"; };
 		A1000002 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		A1000003 /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppState.swift; sourceTree = "<group>"; };
 		A1000004 /* CapabilityCheckView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapabilityCheckView.swift; sourceTree = "<group>"; };
+		A1000005 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A1000006 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A1000007 /* ARCaptureController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ARCaptureController.swift; sourceTree = "<group>"; };
 		A1000008 /* RVLCodec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RVLCodec.swift; sourceTree = "<group>"; };
 		A1000009 /* RVLCodecTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RVLCodecTests.swift; sourceTree = "<group>"; };
-		A1000005 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
-		A1000006 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A1000010 /* UIKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UIKit.framework; path = Systems/Library/Frameworks/UIKit.framework; sourceTree = DEVELOPER_DIR; };
 		A1000011 /* SwiftUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = Systems/Library/Frameworks/SwiftUI.framework; sourceTree = DEVELOPER_DIR; };
 		A1000012 /* ARKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = ARKit.framework; path = Systems/Library/Frameworks/ARKit.framework; sourceTree = DEVELOPER_DIR; };
 		A1000013 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Systems/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 		A1000014 /* XCTest.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = XCTest.framework; path = Systems/Library/Frameworks/XCTest.framework; sourceTree = DEVELOPER_DIR; };
 		A1000020 /* Mikan AR Streamer.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Mikan AR Streamer.app"; sourceTree = BUILT_PRODUCTS_DIR; };
-		A1000021 /* MikanARStreamerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MikanARStreamerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -70,6 +79,7 @@
 				A1000310 /* MikanARStreamerTests */,
 				A1000302 /* Frameworks */,
 				A1000303 /* Products */,
+				AAE011033004CA7F00044936 /* Recovered References */,
 			);
 			sourceTree = "<group>";
 		};
@@ -86,14 +96,6 @@
 				A1000006 /* Assets.xcassets */,
 			);
 			path = MikanARStreamer;
-			sourceTree = "<group>";
-		};
-		A1000310 /* MikanARStreamerTests */ = {
-			isa = PBXGroup;
-			children = (
-				A1000009 /* RVLCodecTests.swift */,
-			);
-			path = MikanARStreamerTests;
 			sourceTree = "<group>";
 		};
 		A1000302 /* Frameworks */ = {
@@ -113,6 +115,22 @@
 				A1000020 /* Mikan AR Streamer.app */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		A1000310 /* MikanARStreamerTests */ = {
+			isa = PBXGroup;
+			children = (
+				A1000009 /* RVLCodecTests.swift */,
+			);
+			path = MikanARStreamerTests;
+			sourceTree = "<group>";
+		};
+		AAE011033004CA7F00044936 /* Recovered References */ = {
+			isa = PBXGroup;
+			children = (
+				A1000014 /* XCTest.framework */,
+			);
+			name = "Recovered References";
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -174,6 +192,7 @@
 				en,
 			);
 			mainGroup = A1000300;
+			preferredProjectObjectVersion = 77;
 			productRefGroup = A1000303 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -208,14 +227,22 @@
 		};
 /* End PBXSourcesBuildPhase section */
 
+/* Begin PBXTargetDependency section */
+		A1000800 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A1000400 /* MikanARStreamer */;
+			targetProxy = A1000801 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
 /* Begin XCBuildConfiguration section */
 		A1000701 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_LITERALS = YES;
 				ENABLE_PREVIEWS = YES;
-				SUPPORTED_PLATFORMS = "iphonesimulator";
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG";
+				SUPPORTED_PLATFORMS = iphonesimulator;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 			};
 			name = Debug;
 		};
@@ -223,7 +250,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_LITERALS = YES;
-				SUPPORTED_PLATFORMS = "iphonesimulator";
+				SUPPORTED_PLATFORMS = iphonesimulator;
 				SWIFT_COMPILATION_MODE = wholemodule;
 			};
 			name = Release;
@@ -248,7 +275,7 @@
 				SDKROOT = auto;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 6.0;
-				TARGETED_DEVICE_FAMILY = "1";
+				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Debug;
 		};
@@ -272,7 +299,7 @@
 				SDKROOT = auto;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 6.0;
-				TARGETED_DEVICE_FAMILY = "1";
+				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Release;
 		};
@@ -282,7 +309,7 @@
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -292,7 +319,7 @@
 				SDKROOT = auto;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 6.0;
-				TARGETED_DEVICE_FAMILY = "1";
+				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Debug;
 		};
@@ -302,7 +329,7 @@
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -312,7 +339,7 @@
 				SDKROOT = auto;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 6.0;
-				TARGETED_DEVICE_FAMILY = "1";
+				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Release;
 		};
@@ -347,25 +374,6 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
-
-/* Begin PBXTargetDependency section */
-		A1000800 /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			target = A1000400 /* MikanARStreamer */;
-			targetProxy = A1000801 /* PBXContainerItemProxy */;
-		};
-/* End PBXTargetDependency section */
-
-/* Begin PBXContainerItemProxy section */
-		A1000801 /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = A1000500 /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = A1000400 /* MikanARStreamer */;
-			remoteInfo = MikanARStreamer;
-		};
-/* End PBXContainerItemProxy section */
-
 	};
 	rootObject = A1000500 /* Project object */;
 }
