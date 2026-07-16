@@ -237,7 +237,7 @@ public func packConfidenceRLE(_ confidence: [UInt8]) -> [UInt8] {
 
 /// Decode a confidence RLE byte array.
 /// Used internally for round-trip verification; the iPhone app never decodes confidence.
-func unpackConfidenceRLE(_ data: [UInt8]) -> [UInt8] {
+public func unpackConfidenceRLE(_ data: [UInt8]) -> [UInt8] {
     var result: [UInt8] = []
     var i = 0
     while i + 1 < data.count {

@@ -14,21 +14,19 @@
 		A1000105 /* ARCaptureController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000007 /* ARCaptureController.swift */; };
 		A1000106 /* RVLCodec.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000008 /* RVLCodec.swift */; };
 		A1000107 /* RVLCodecTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000009 /* RVLCodecTests.swift */; };
+		A1000108 /* DepthPacketFramer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000A /* DepthPacketFramer.swift */; };
+		A1000109 /* DepthPacketFramerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000B /* DepthPacketFramerTests.swift */; };
 		A1000110 /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A1000010 /* UIKit.framework */; };
 		A1000111 /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A1000011 /* SwiftUI.framework */; };
 		A1000112 /* ARKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A1000012 /* ARKit.framework */; };
 		A1000113 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A1000013 /* Foundation.framework */; };
 		A1000114 /* XCTest.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A1000014 /* XCTest.framework */; };
+		A1000115 /* VideoToolbox.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A1000015 /* VideoToolbox.framework */; };
+		A100011B /* RVLCodec.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000008 /* RVLCodec.swift */; };
+		A100011C /* DepthPacketFramer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000A /* DepthPacketFramer.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
-		A1000801 /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = A1000500 /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = A1000400;
-			remoteInfo = MikanARStreamer;
-		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
@@ -46,6 +44,9 @@
 		A1000012 /* ARKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = ARKit.framework; path = Systems/Library/Frameworks/ARKit.framework; sourceTree = DEVELOPER_DIR; };
 		A1000013 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Systems/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 		A1000014 /* XCTest.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = XCTest.framework; path = Systems/Library/Frameworks/XCTest.framework; sourceTree = DEVELOPER_DIR; };
+		A100000A /* DepthPacketFramer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DepthPacketFramer.swift; sourceTree = "<group>"; };
+		A100000B /* DepthPacketFramerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DepthPacketFramerTests.swift; sourceTree = "<group>"; };
+		A1000015 /* VideoToolbox.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = VideoToolbox.framework; path = Systems/Library/Frameworks/VideoToolbox.framework; sourceTree = DEVELOPER_DIR; };
 		A1000020 /* MikanARStreamer.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MikanARStreamer.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A1000021 /* MikanARStreamerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MikanARStreamerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -59,6 +60,7 @@
 				A1000111 /* SwiftUI.framework in Frameworks */,
 				A1000112 /* ARKit.framework in Frameworks */,
 				A1000113 /* Foundation.framework in Frameworks */,
+				A1000115 /* VideoToolbox.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -67,6 +69,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				A1000114 /* XCTest.framework in Frameworks */,
+				A1000115 /* VideoToolbox.framework in Frameworks */,
+				A1000113 /* Foundation.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -80,7 +84,6 @@
 				A1000310 /* MikanARStreamerTests */,
 				A1000302 /* Frameworks */,
 				A1000303 /* Products */,
-				AAE011033004CA7F00044936 /* Recovered References */,
 			);
 			sourceTree = "<group>";
 		};
@@ -93,6 +96,7 @@
 				A1000004 /* CapabilityCheckView.swift */,
 				A1000007 /* ARCaptureController.swift */,
 				A1000008 /* RVLCodec.swift */,
+				A100000A /* DepthPacketFramer.swift */,
 				A1000005 /* Info.plist */,
 				A1000006 /* Assets.xcassets */,
 			);
@@ -106,6 +110,7 @@
 				A1000011 /* SwiftUI.framework */,
 				A1000012 /* ARKit.framework */,
 				A1000013 /* Foundation.framework */,
+				A1000015 /* VideoToolbox.framework */,
 			);
 			name = Frameworks;
 			sourceTree = "<group>";
@@ -123,16 +128,9 @@
 			isa = PBXGroup;
 			children = (
 				A1000009 /* RVLCodecTests.swift */,
+				A100000B /* DepthPacketFramerTests.swift */,
 			);
 			path = MikanARStreamerTests;
-			sourceTree = "<group>";
-		};
-		AAE011033004CA7F00044936 /* Recovered References */ = {
-			isa = PBXGroup;
-			children = (
-				A1000014 /* XCTest.framework */,
-			);
-			name = "Recovered References";
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -164,7 +162,6 @@
 			buildRules = (
 			);
 			dependencies = (
-				A1000800 /* PBXTargetDependency */,
 			);
 			name = MikanARStreamerTests;
 			productName = MikanARStreamerTests;
@@ -220,6 +217,7 @@
 				A1000104 /* CapabilityCheckView.swift in Sources */,
 				A1000105 /* ARCaptureController.swift in Sources */,
 				A1000106 /* RVLCodec.swift in Sources */,
+				A1000108 /* DepthPacketFramer.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -227,19 +225,14 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A100011B /* RVLCodec.swift in Sources */,
+				A100011C /* DepthPacketFramer.swift in Sources */,
 				A1000107 /* RVLCodecTests.swift in Sources */,
+				A1000109 /* DepthPacketFramerTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
-
-/* Begin PBXTargetDependency section */
-		A1000800 /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			target = A1000400 /* MikanARStreamer */;
-			targetProxy = A1000801 /* PBXContainerItemProxy */;
-		};
-/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		A1000701 /* Debug */ = {
@@ -268,7 +261,6 @@
 				DEVELOPMENT_TEAM = T2CSEX42UB;
 				ENABLE_PREVIEWS = YES;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
-				ENABLE_TESTABILITY = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GCC_NO_COMMON_BLOCKS = YES;
 				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
@@ -389,6 +381,8 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEAD_CODE_STRIPPING = YES;
+				DEVELOPMENT_TEAM = T2CSEX42UB;
+				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -398,6 +392,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = auto;
 				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_ENABLE_EXPLICIT_MODULES = NO;
 				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = 1;
 			};
@@ -411,6 +406,8 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEAD_CODE_STRIPPING = YES;
+				DEVELOPMENT_TEAM = T2CSEX42UB;
+				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -420,6 +417,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = auto;
 				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_ENABLE_EXPLICIT_MODULES = NO;
 				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = 1;
 			};

@@ -22,6 +22,8 @@ struct MikanARStreamerApp: App {
                 }
             }
             .task {
+                // Note: supportsFrameSemantics may return false on simulators
+                // without LiDAR — this is expected and handled gracefully.
                 lidarSupported = ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth)
                 hasChecked = true
             }

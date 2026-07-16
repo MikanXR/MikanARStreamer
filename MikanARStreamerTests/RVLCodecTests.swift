@@ -1,5 +1,4 @@
 import XCTest
-@testable import MikanARStreamer
 
 final class RVLCodecTests: XCTestCase {
 
