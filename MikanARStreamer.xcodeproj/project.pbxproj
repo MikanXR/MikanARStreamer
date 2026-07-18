@@ -27,6 +27,9 @@
 		A100011D /* PosePacketFramer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000C /* PosePacketFramer.swift */; };
 		A100011E /* PosePacketFramerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000D /* PosePacketFramerTests.swift */; };
 		A100011F /* PosePacketFramer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000C /* PosePacketFramer.swift */; };
+		A1000120 /* Network.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A1000016 /* Network.framework */; };
+		A1000121 /* UDPStreamer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000E /* UDPStreamer.swift */; };
+		A1000122 /* StreamingSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000F /* StreamingSession.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -52,6 +55,9 @@
 		A100000C /* PosePacketFramer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PosePacketFramer.swift; sourceTree = "<group>"; };
 		A100000D /* PosePacketFramerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PosePacketFramerTests.swift; sourceTree = "<group>"; };
 		A1000015 /* VideoToolbox.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = VideoToolbox.framework; path = Systems/Library/Frameworks/VideoToolbox.framework; sourceTree = DEVELOPER_DIR; };
+		A1000016 /* Network.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Network.framework; path = Developers/Library/Frameworks/Network.framework; sourceTree = DEVELOPER_DIR; };
+		A100000E /* UDPStreamer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UDPStreamer.swift; sourceTree = "<group>"; };
+		A100000F /* StreamingSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamingSession.swift; sourceTree = "<group>"; };
 		A1000020 /* MikanARStreamer.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MikanARStreamer.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A1000021 /* MikanARStreamerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MikanARStreamerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -66,6 +72,7 @@
 				A1000112 /* ARKit.framework in Frameworks */,
 				A1000113 /* Foundation.framework in Frameworks */,
 				A1000115 /* VideoToolbox.framework in Frameworks */,
+				A1000120 /* Network.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -103,6 +110,8 @@
 				A1000008 /* RVLCodec.swift */,
 				A100000A /* DepthPacketFramer.swift */,
 				A100000C /* PosePacketFramer.swift */,
+				A100000E /* UDPStreamer.swift */,
+				A100000F /* StreamingSession.swift */,
 				A1000005 /* Info.plist */,
 				A1000006 /* Assets.xcassets */,
 			);
@@ -117,6 +126,7 @@
 				A1000012 /* ARKit.framework */,
 				A1000013 /* Foundation.framework */,
 				A1000015 /* VideoToolbox.framework */,
+				A1000016 /* Network.framework */,
 			);
 			name = Frameworks;
 			sourceTree = "<group>";
@@ -226,6 +236,8 @@
 				A1000106 /* RVLCodec.swift in Sources */,
 				A1000108 /* DepthPacketFramer.swift in Sources */,
 				A100011D /* PosePacketFramer.swift in Sources */,
+				A1000121 /* UDPStreamer.swift in Sources */,
+				A1000122 /* StreamingSession.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
