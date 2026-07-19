@@ -1,4 +1,5 @@
 import ARKit
+import CoreMedia
 import Foundation
 import SwiftUI
 
@@ -67,19 +68,23 @@ public struct SessionStats: Sendable {
     public var depth: StreamerStats
     public var pose: StreamerStats
     public var framesCaptured: UInt64
+    public var framesEncoded: UInt64
 }
 
 // MARK: - StreamingSession
 
 /// Orchestrates a full streaming session: capture → encode → packetize → send.
 ///
-/// Owns one ``ARCaptureController``, three ``UDPStreamer`` instances, and wires them
-/// together. Depth and pose packets are sent immediately on the capture thread; video
-/// packets are sent asynchronously when the encoder produces a frame.
+/// Owns one ``ARCaptureController``, one ``H264Encoder``, three ``UDPStreamer``
+/// instances, and wires them together. Depth and pose packets are sent immediately
+/// on the capture thread; video packets are sent asynchronously when the encoder
+/// produces a frame.
 ///
-/// > Note: H.264 encoding (Track A7) and RTP packetization (Track A8) are not yet
-/// > implemented. The encoder hook is a no-op placeholder; video UDPStreamer exists
-/// > but receives no traffic until A7/A8 land.
+/// - Depth/pose packets for a `frameSeq` may arrive at Mikan *before* the
+///   corresponding (asynchronously encoded) video packets — Mikan correlates
+///   by `frameSeq` with a completion timeout, so arrival order doesn't matter.
+/// - Stopping mid-encode flushes in-flight frames via `VTCompressionSessionCompleteFrames`
+///   then invalidates the session.
 public final class StreamingSession: ObservableObject, @unchecked Sendable {
 
     // MARK: - Published state (UI bindings)
@@ -93,6 +98,8 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     // MARK: - Internal components
 
     private let captureController = ARCaptureController()
+    private let encoder = H264Encoder()
+    private let packetizer = H264RTPPacketizer()
     private let videoStreamer: UDPStreamer
     private let depthStreamer: UDPStreamer
     private let poseStreamer: UDPStreamer
@@ -106,6 +113,8 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
 
     /// Monotonic frame counter for stats.
     private var _framesCaptured: UInt64 = 0
+    /// Monotonic encode counter for stats.
+    private var _framesEncoded: UInt64 = 0
 
     /// Current streaming config (nil when stopped).
     private var _config: StreamingConfig?
@@ -124,10 +133,12 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
             video: StreamerStats(packetsSent: 0, bytesSent: 0, state: .connecting, port: basePort),
             depth: StreamerStats(packetsSent: 0, bytesSent: 0, state: .connecting, port: basePort &+ 1),
             pose: StreamerStats(packetsSent: 0, bytesSent: 0, state: .connecting, port: basePort &+ 2),
-            framesCaptured: 0
+            framesCaptured: 0,
+            framesEncoded: 0
         )
 
         setupStreamerCallbacks()
+        setupEncoderCallback()
     }
 
     // MARK: - Public API
@@ -142,11 +153,19 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         _config = config
         _running = true
         _framesCaptured = 0
+        _framesEncoded = 0
         streamerStates = [0: .connecting, 1: .connecting, 2: .connecting]
 
         // Apply capture settings.
         captureController.targetFPS = Double(config.fps)
         captureController.enableDepth = config.depthEnabled
+
+        // Create the H.264 encoder session. We don't know the pixel dimensions yet
+        // (they come from the first AR frame), so we lazily create it on first frame.
+        // For now, set up the encoder callback.
+        encoder.onEncodedFrame = { [weak self] encoded in
+            self?.handleEncodedFrame(encoded)
+        }
 
         // Start the three UDP connections.
         videoStreamer.start()
@@ -172,6 +191,12 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         // Stop AR capture first — no more frames will arrive.
         captureController.stop()
         captureController.onFrameCaptured = { _ in }
+
+        // Flush and tear down the encoder — delivers any in-flight frames before
+        // the session is invalidated.
+        encoder.flush()
+        encoder.stop()
+        encoder.onEncodedFrame = { _ in }
 
         // Cancel all UDP connections.
         videoStreamer.stop()
@@ -207,7 +232,8 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
                 state: poseStreamer.state,
                 port: poseStreamer.port
             ),
-            framesCaptured: _framesCaptured
+            framesCaptured: _framesCaptured,
+            framesEncoded: _framesEncoded
         )
 
         DispatchQueue.main.async { [weak self] in
@@ -223,10 +249,18 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
 
         guard let config = _config else { return }
 
+        // Lazily create the encoder session on first frame (we need pixel dimensions).
+        if _config != nil, !_encoderInitialized {
+            let width = CVPixelBufferGetWidth(frame.colorPixelBuffer)
+            let height = CVPixelBufferGetHeight(frame.colorPixelBuffer)
+            encoder.start(width: width, height: height, bitrate: config.bitrate, fps: config.fps)
+            _encoderInitialized = true
+        }
+
+        // --- Video channel: submit to H264 encoder ---
+        encoder.encode(frame: frame)
+
         // --- Depth channel (immediate, no encoder dependency) ---
-        // Depth packets for a frameSeq may arrive at Mikan *before* the corresponding
-        // video packets (which wait on async encoding). Mikan correlates by frameSeq
-        // with a completion timeout, so arrival order doesn't matter.
         if config.depthEnabled, let depthBuffer = frame.depthPixelBuffer {
             let packets = DepthPacketFramer.buildDepthPackets(
                 frameSeq: frame.frameSeq,
@@ -248,12 +282,29 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
             imageResolution: frame.imageResolution
         )
         poseStreamer.send(posePacket)
-
-        // --- Video channel (placeholder — wired to H264 encoder in Track A7) ---
-        // TODO(A7): Call H264Encoder.encode(frame.colorPixelBuffer, ...) here.
-        // The encoder's onEncodedFrame callback will extract NAL units, packetize
-        // them into RTP packets (Track A8), and send via videoStreamer.
     }
+
+    // MARK: - Encoded frame handling
+
+    /// Called on the encoder's internal queue when a frame is encoded.
+    /// Extracts NAL units, packetizes them into RFC 6184 RTP packets,
+    /// and sends each packet via the video UDP streamer.
+    private func handleEncodedFrame(_ encoded: EncodedFrame) {
+        _framesEncoded &+= 1
+
+        let rtpPackets = packetizer.packetize(encoded)
+        for rtpPacket in rtpPackets {
+            videoStreamer.send(rtpPacket)
+        }
+
+        // Refresh stats after encoding.
+        refreshStats()
+    }
+
+    // MARK: - Encoder initialization tracking
+
+    /// Whether the encoder session has been created (lazy init on first frame).
+    private var _encoderInitialized: Bool = false
 
     // MARK: - Streamer state tracking
 
@@ -270,9 +321,15 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         }
     }
 
+    /// Wire up the encoder's output callback (called from init).
+    private nonisolated func setupEncoderCallback() {
+        encoder.onEncodedFrame = { [weak self] encoded in
+            self?.handleEncodedFrame(encoded)
+        }
+    }
+
     /// Invoked on each streamer's internal queue when its state changes.
     private func onStreamerStateChange(portOffset: Int, state: UDPStreamerState) {
-        // Record the new state, then recompute aggregate status on our serial queue.
         streamerStates[portOffset] = state
         _statusQueue.async { [weak self] in
             self?.updateConnectionStatus()
@@ -283,7 +340,6 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     private func updateConnectionStatus() {
         let states = streamerStates
 
-        // If any streamer failed, report the first failure.
         if let failedState = states.first(where: { _, s in s.isFailure }) {
             let reason: String
             switch failedState.value {
@@ -294,16 +350,12 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
             return
         }
 
-        // All three ready → session is ready.
         if states[0] == .ready, states[1] == .ready, states[2] == .ready {
             publishStatus(.ready)
             return
         }
 
-        // Otherwise still connecting.
         publishStatus(.connecting)
-
-        // Refresh stats on any state transition.
         refreshStats()
     }
 

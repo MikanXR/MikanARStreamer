@@ -30,6 +30,11 @@
 		A1000120 /* Network.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A1000016 /* Network.framework */; };
 		A1000121 /* UDPStreamer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000E /* UDPStreamer.swift */; };
 		A1000122 /* StreamingSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000F /* StreamingSession.swift */; };
+		A1000123 /* H264Encoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000017 /* H264Encoder.swift */; };
+		A1000124 /* H264EncoderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000018 /* H264EncoderTests.swift */; };
+		A1000125 /* H264RTPPacketizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000019 /* H264RTPPacketizer.swift */; };
+		A1000126 /* H264RTPPacketizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000019 /* H264RTPPacketizer.swift */; };
+		A1000127 /* H264RTPPacketizerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100001A /* H264RTPPacketizerTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -58,6 +63,10 @@
 		A1000016 /* Network.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Network.framework; path = Developers/Library/Frameworks/Network.framework; sourceTree = DEVELOPER_DIR; };
 		A100000E /* UDPStreamer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UDPStreamer.swift; sourceTree = "<group>"; };
 		A100000F /* StreamingSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamingSession.swift; sourceTree = "<group>"; };
+		A1000017 /* H264Encoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = H264Encoder.swift; sourceTree = "<group>"; };
+		A1000018 /* H264EncoderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = H264EncoderTests.swift; sourceTree = "<group>"; };
+		A1000019 /* H264RTPPacketizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = H264RTPPacketizer.swift; sourceTree = "<group>"; };
+		A100001A /* H264RTPPacketizerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = H264RTPPacketizerTests.swift; sourceTree = "<group>"; };
 		A1000020 /* MikanARStreamer.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MikanARStreamer.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A1000021 /* MikanARStreamerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MikanARStreamerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -110,6 +119,8 @@
 				A1000008 /* RVLCodec.swift */,
 				A100000A /* DepthPacketFramer.swift */,
 				A100000C /* PosePacketFramer.swift */,
+				A1000017 /* H264Encoder.swift */,
+				A1000019 /* H264RTPPacketizer.swift */,
 				A100000E /* UDPStreamer.swift */,
 				A100000F /* StreamingSession.swift */,
 				A1000005 /* Info.plist */,
@@ -146,6 +157,8 @@
 				A1000009 /* RVLCodecTests.swift */,
 				A100000B /* DepthPacketFramerTests.swift */,
 				A100000D /* PosePacketFramerTests.swift */,
+				A1000018 /* H264EncoderTests.swift */,
+				A100001A /* H264RTPPacketizerTests.swift */,
 			);
 			path = MikanARStreamerTests;
 			sourceTree = "<group>";
@@ -236,6 +249,8 @@
 				A1000106 /* RVLCodec.swift in Sources */,
 				A1000108 /* DepthPacketFramer.swift in Sources */,
 				A100011D /* PosePacketFramer.swift in Sources */,
+				A1000123 /* H264Encoder.swift in Sources */,
+				A1000125 /* H264RTPPacketizer.swift in Sources */,
 				A1000121 /* UDPStreamer.swift in Sources */,
 				A1000122 /* StreamingSession.swift in Sources */,
 			);
@@ -245,12 +260,17 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A1000105 /* ARCaptureController.swift in Sources */,
 				A100011B /* RVLCodec.swift in Sources */,
 				A100011C /* DepthPacketFramer.swift in Sources */,
 				A100011F /* PosePacketFramer.swift in Sources */,
+				A1000123 /* H264Encoder.swift in Sources */,
+				A1000126 /* H264RTPPacketizer.swift in Sources */,
 				A1000107 /* RVLCodecTests.swift in Sources */,
 				A1000109 /* DepthPacketFramerTests.swift in Sources */,
 				A100011E /* PosePacketFramerTests.swift in Sources */,
+				A1000124 /* H264EncoderTests.swift in Sources */,
+				A1000127 /* H264RTPPacketizerTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
