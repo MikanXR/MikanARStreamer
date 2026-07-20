@@ -37,6 +37,7 @@
 		A1000127 /* H264RTPPacketizerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100001A /* H264RTPPacketizerTests.swift */; };
 		A1000128 /* AppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100001B /* AppSettings.swift */; };
 		A1000129 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100001C /* SettingsView.swift */; };
+		A100012A /* StatsOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100001D /* StatsOverlayView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -71,6 +72,7 @@
 		A100001A /* H264RTPPacketizerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = H264RTPPacketizerTests.swift; sourceTree = "<group>"; };
 		A100001B /* AppSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSettings.swift; sourceTree = "<group>"; };
 		A100001C /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		A100001D /* StatsOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatsOverlayView.swift; sourceTree = "<group>"; };
 		A1000020 /* MikanARStreamer.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MikanARStreamer.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A1000021 /* MikanARStreamerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MikanARStreamerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -121,6 +123,7 @@
 				A1000004 /* CapabilityCheckView.swift */,
 				A100001B /* AppSettings.swift */,
 				A100001C /* SettingsView.swift */,
+				A100001D /* StatsOverlayView.swift */,
 				A1000007 /* ARCaptureController.swift */,
 				A1000008 /* RVLCodec.swift */,
 				A100000A /* DepthPacketFramer.swift */,
@@ -261,6 +264,7 @@
 				A1000122 /* StreamingSession.swift in Sources */,
 				A1000128 /* AppSettings.swift in Sources */,
 				A1000129 /* SettingsView.swift in Sources */,
+				A100012A /* StatsOverlayView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

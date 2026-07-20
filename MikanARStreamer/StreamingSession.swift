@@ -65,17 +65,30 @@ public enum SessionConnectionStatus: Sendable, Equatable {
 public struct StreamerStats: Sendable {
     public let packetsSent: UInt64
     public let bytesSent: UInt64
+    public let sendErrors: UInt64
     public let state: UDPStreamerState
     public let port: UInt16
 }
 
 /// Lightweight stats snapshot, safe to publish to the main thread.
+/// Rolling values (`measuredFPS`, `videoBitrateBps`, `rvlCompressionRatio`) are
+/// sampled at ~2 Hz over the previous interval, not per-frame.
 public struct SessionStats: Sendable {
     public var video: StreamerStats
     public var depth: StreamerStats
     public var pose: StreamerStats
     public var framesCaptured: UInt64
     public var framesEncoded: UInt64
+    /// Measured emission rate over the last sampling interval (frames/sec).
+    public var measuredFPS: Double
+    /// Estimated video send rate over the last sampling interval (bits/sec).
+    public var videoBitrateBps: Double
+    /// RVL depth compression ratio (raw ÷ compressed); 0 when no depth this interval.
+    public var rvlCompressionRatio: Double
+    /// Cumulative count of frames where depth was requested but ARKit returned nil.
+    public var depthNilCount: UInt64
+    /// Cumulative count of failed UDP sends across all three channels.
+    public var sendErrors: UInt64
 }
 
 // MARK: - StreamingSession
@@ -123,6 +136,23 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     private var _framesCaptured: UInt64 = 0
     /// Monotonic encode counter for stats.
     private var _framesEncoded: UInt64 = 0
+    /// Cumulative raw (uncompressed) depth bytes seen — for the RVL ratio.
+    private var _rawDepthBytes: UInt64 = 0
+    /// Cumulative RVL-compressed depth bytes produced — for the RVL ratio.
+    private var _compressedDepthBytes: UInt64 = 0
+    /// Cumulative count of frames where depth was requested but ARKit returned nil.
+    private var _depthNilCount: UInt64 = 0
+
+    // MARK: - Rolling-stats sampling (owned by _statusQueue via the timer)
+
+    /// ~2 Hz sampling interval — stats update at this cadence, never per-frame.
+    private let statsInterval: TimeInterval = 0.5
+    private var _statsTimer: DispatchSourceTimer?
+    private var _lastStatsTime: CFTimeInterval = 0
+    private var _lastFramesCaptured: UInt64 = 0
+    private var _lastVideoBytes: UInt64 = 0
+    private var _lastRawDepthBytes: UInt64 = 0
+    private var _lastCompressedDepthBytes: UInt64 = 0
 
     /// Current streaming config (nil when stopped).
     private var _config: StreamingConfig?
@@ -141,11 +171,16 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         self.poseStreamer = UDPStreamer(host: host, port: basePort &+ 2)
 
         self.stats = SessionStats(
-            video: StreamerStats(packetsSent: 0, bytesSent: 0, state: .connecting, port: basePort),
-            depth: StreamerStats(packetsSent: 0, bytesSent: 0, state: .connecting, port: basePort &+ 1),
-            pose: StreamerStats(packetsSent: 0, bytesSent: 0, state: .connecting, port: basePort &+ 2),
+            video: StreamerStats(packetsSent: 0, bytesSent: 0, sendErrors: 0, state: .connecting, port: basePort),
+            depth: StreamerStats(packetsSent: 0, bytesSent: 0, sendErrors: 0, state: .connecting, port: basePort &+ 1),
+            pose: StreamerStats(packetsSent: 0, bytesSent: 0, sendErrors: 0, state: .connecting, port: basePort &+ 2),
             framesCaptured: 0,
-            framesEncoded: 0
+            framesEncoded: 0,
+            measuredFPS: 0,
+            videoBitrateBps: 0,
+            rvlCompressionRatio: 0,
+            depthNilCount: 0,
+            sendErrors: 0
         )
 
         setupStreamerCallbacks()
@@ -165,6 +200,9 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         _running = true
         _framesCaptured = 0
         _framesEncoded = 0
+        _rawDepthBytes = 0
+        _compressedDepthBytes = 0
+        _depthNilCount = 0
         // The encoder session is torn down on stop(); force it to be recreated on the
         // first frame of this session so that stop()/start() can be cycled repeatedly.
         _encoderInitialized = false
@@ -197,6 +235,7 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         // Start AR capture.
         captureController.start()
 
+        startStatsTimer()
         updateConnectionStatus()
     }
 
@@ -204,6 +243,8 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     public func stop() {
         guard _running else { return }
         _running = false
+
+        stopStatsTimer()
 
         // Stop AR capture first — no more frames will arrive.
         captureController.stop()
@@ -228,29 +269,102 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         captureController.session()
     }
 
-    /// Take a fresh stats snapshot and publish it on the main thread.
-    public func refreshStats() {
+    // MARK: - Stats sampling (2 Hz)
+
+    /// Begin periodic (~2 Hz) stats sampling on `_statusQueue`.
+    private func startStatsTimer() {
+        stopStatsTimer()
+
+        _lastStatsTime = CACurrentMediaTime()
+        _lastFramesCaptured = _framesCaptured
+        _lastVideoBytes = videoStreamer.bytesSent
+        _lastRawDepthBytes = _rawDepthBytes
+        _lastCompressedDepthBytes = _compressedDepthBytes
+
+        let timer = DispatchSource.makeTimerSource(queue: _statusQueue)
+        timer.schedule(deadline: .now() + statsInterval, repeating: statsInterval)
+        timer.setEventHandler { [weak self] in self?.sampleStats() }
+        _statsTimer = timer
+        timer.resume()
+    }
+
+    private func stopStatsTimer() {
+        _statsTimer?.cancel()
+        _statsTimer = nil
+    }
+
+    /// Compute rolling metrics over the last interval and publish a snapshot.
+    /// Runs on `_statusQueue`; reads cross-thread counters (fine for a debug overlay).
+    private func sampleStats() {
+        let now = CACurrentMediaTime()
+        let dt = now - _lastStatsTime
+        guard dt > 0 else { return }
+
+        let framesNow = _framesCaptured
+        let videoBytesNow = videoStreamer.bytesSent
+        let rawNow = _rawDepthBytes
+        let compNow = _compressedDepthBytes
+
+        let fps = Double(framesNow &- _lastFramesCaptured) / dt
+        let bitrate = Double(videoBytesNow &- _lastVideoBytes) * 8.0 / dt
+
+        // Prefer the ratio over this interval; fall back to the cumulative ratio when
+        // no depth arrived this tick so the overlay doesn't flicker to zero.
+        let rawDelta = rawNow &- _lastRawDepthBytes
+        let compDelta = compNow &- _lastCompressedDepthBytes
+        let ratio: Double
+        if compDelta > 0 {
+            ratio = Double(rawDelta) / Double(compDelta)
+        } else if compNow > 0 {
+            ratio = Double(rawNow) / Double(compNow)
+        } else {
+            ratio = 0
+        }
+
+        _lastStatsTime = now
+        _lastFramesCaptured = framesNow
+        _lastVideoBytes = videoBytesNow
+        _lastRawDepthBytes = rawNow
+        _lastCompressedDepthBytes = compNow
+
+        publishStats(measuredFPS: fps, videoBitrateBps: bitrate, rvlRatio: ratio)
+    }
+
+    /// Build a `SessionStats` snapshot from current counters and publish on main.
+    private func publishStats(measuredFPS: Double, videoBitrateBps: Double, rvlRatio: Double) {
+        let videoErrors = videoStreamer.sendErrors
+        let depthErrors = depthStreamer.sendErrors
+        let poseErrors = poseStreamer.sendErrors
+
         let newStats = SessionStats(
             video: StreamerStats(
                 packetsSent: videoStreamer.packetsSent,
                 bytesSent: videoStreamer.bytesSent,
+                sendErrors: videoErrors,
                 state: videoStreamer.state,
                 port: videoStreamer.port
             ),
             depth: StreamerStats(
                 packetsSent: depthStreamer.packetsSent,
                 bytesSent: depthStreamer.bytesSent,
+                sendErrors: depthErrors,
                 state: depthStreamer.state,
                 port: depthStreamer.port
             ),
             pose: StreamerStats(
                 packetsSent: poseStreamer.packetsSent,
                 bytesSent: poseStreamer.bytesSent,
+                sendErrors: poseErrors,
                 state: poseStreamer.state,
                 port: poseStreamer.port
             ),
             framesCaptured: _framesCaptured,
-            framesEncoded: _framesEncoded
+            framesEncoded: _framesEncoded,
+            measuredFPS: measuredFPS,
+            videoBitrateBps: videoBitrateBps,
+            rvlCompressionRatio: rvlRatio,
+            depthNilCount: _depthNilCount,
+            sendErrors: videoErrors &+ depthErrors &+ poseErrors
         )
 
         DispatchQueue.main.async { [weak self] in
@@ -278,18 +392,26 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         encoder.encode(frame: frame)
 
         // --- Depth channel (immediate, no encoder dependency) ---
-        if config.depthEnabled, let depthBuffer = frame.depthPixelBuffer {
-            // Pass nil when confidence streaming is off — DepthPacketFramer substitutes
-            // an all-high-confidence placeholder rather than the captured plane.
-            let confidenceBuffer = config.sendConfidence ? frame.confidencePixelBuffer : nil
-            let packets = DepthPacketFramer.buildDepthPackets(
-                frameSeq: frame.frameSeq,
-                timestampUs: frame.captureTimestampUs,
-                depthPixelBuffer: depthBuffer,
-                confidencePixelBuffer: confidenceBuffer
-            )
-            for packet in packets {
-                depthStreamer.send(packet)
+        if config.depthEnabled {
+            if let depthBuffer = frame.depthPixelBuffer {
+                // Pass nil when confidence streaming is off — DepthPacketFramer substitutes
+                // an all-high-confidence placeholder rather than the captured plane.
+                let confidenceBuffer = config.sendConfidence ? frame.confidencePixelBuffer : nil
+                let result = DepthPacketFramer.buildDepthPacketsWithStats(
+                    frameSeq: frame.frameSeq,
+                    timestampUs: frame.captureTimestampUs,
+                    depthPixelBuffer: depthBuffer,
+                    confidencePixelBuffer: confidenceBuffer
+                )
+                _rawDepthBytes &+= UInt64(result.rawDepthBytes)
+                _compressedDepthBytes &+= UInt64(result.compressedDepthBytes)
+                for packet in result.packets {
+                    depthStreamer.send(packet)
+                }
+            } else {
+                // Depth was requested but ARKit returned nil this frame (e.g. degraded
+                // tracking) — count it rather than reusing a stale buffer.
+                _depthNilCount &+= 1
             }
         }
 
@@ -316,9 +438,7 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         for rtpPacket in rtpPackets {
             videoStreamer.send(rtpPacket)
         }
-
-        // Refresh stats after encoding.
-        refreshStats()
+        // Stats are published by the 2 Hz timer, not per encoded frame.
     }
 
     // MARK: - Encoder initialization tracking
@@ -393,7 +513,6 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         }
 
         publishStatus(.connecting)
-        refreshStats()
     }
 
     private func publishStatus(_ status: SessionConnectionStatus) {

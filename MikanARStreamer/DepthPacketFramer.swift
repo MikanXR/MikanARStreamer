@@ -36,6 +36,32 @@ public struct DepthPacketFramer {
         depthPixelBuffer: CVPixelBuffer,
         confidencePixelBuffer: CVPixelBuffer?
     ) -> [Data] {
+        buildDepthPacketsWithStats(
+            frameSeq: frameSeq,
+            timestampUs: timestampUs,
+            depthPixelBuffer: depthPixelBuffer,
+            confidencePixelBuffer: confidencePixelBuffer
+        ).packets
+    }
+
+    /// Result of framing a depth frame, including RVL compression telemetry (A13).
+    public struct DepthPacketResult: Sendable {
+        /// UDP datagrams ready to send.
+        public let packets: [Data]
+        /// Uncompressed depth plane size in bytes (pixelCount × 2, UInt16 mm).
+        public let rawDepthBytes: Int
+        /// RVL-compressed depth size in bytes (excludes confidence + headers).
+        public let compressedDepthBytes: Int
+    }
+
+    /// Same as ``buildDepthPackets(frameSeq:timestampUs:depthPixelBuffer:confidencePixelBuffer:)``
+    /// but also reports raw vs. RVL-compressed depth byte counts for the stats overlay.
+    public static func buildDepthPacketsWithStats(
+        frameSeq: UInt32,
+        timestampUs: UInt64,
+        depthPixelBuffer: CVPixelBuffer,
+        confidencePixelBuffer: CVPixelBuffer?
+    ) -> DepthPacketResult {
 
         let width = CVPixelBufferGetWidth(depthPixelBuffer)
         let height = CVPixelBufferGetHeight(depthPixelBuffer)
@@ -54,7 +80,13 @@ public struct DepthPacketFramer {
         let payload = buildPayload(rvlBytes: rvlBytes, confBytes: confBytes)
 
         // 5. Fragment into UDP datagrams with 20-byte headers.
-        return fragmentPayload(payload, frameSeq: frameSeq, timestampUs: timestampUs)
+        let packets = fragmentPayload(payload, frameSeq: frameSeq, timestampUs: timestampUs)
+
+        return DepthPacketResult(
+            packets: packets,
+            rawDepthBytes: depthMM.count * MemoryLayout<UInt16>.size,
+            compressedDepthBytes: rvlBytes.count
+        )
     }
 
     /// Convert a flat array of depth values (meters, Float32) to millimeter UInt16 values.

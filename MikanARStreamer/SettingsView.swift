@@ -43,6 +43,13 @@ struct SettingsView: View {
                 streamSection
                 depthSection
                 controlSection
+                if isActive {
+                    Section("Telemetry") {
+                        StatsOverlayView(stats: session.stats)
+                            .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
+                            .listRowBackground(Color.clear)
+                    }
+                }
             }
             .navigationTitle("Mikan AR Streamer")
             .alert("Camera Access Needed", isPresented: $showPermissionAlert) {

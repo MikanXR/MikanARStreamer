@@ -66,6 +66,8 @@ public final class UDPStreamer: @unchecked Sendable {
     public var packetsSent: UInt64 { _queue.sync { _packetsSent } }
     /// Total bytes successfully sent.
     public var bytesSent: UInt64 { _queue.sync { _bytesSent } }
+    /// Total sends that failed in the `NWConnection` completion callback.
+    public var sendErrors: UInt64 { _queue.sync { _sendErrors } }
 
     // MARK: - Internal
 
@@ -84,6 +86,7 @@ public final class UDPStreamer: @unchecked Sendable {
 
     private var _packetsSent: UInt64 = 0
     private var _bytesSent: UInt64 = 0
+    private var _sendErrors: UInt64 = 0
 
     // MARK: - Init
 
@@ -147,6 +150,9 @@ public final class UDPStreamer: @unchecked Sendable {
 
     private nonisolated func logSendError(_ port: UInt16, _ error: Error) {
         print("[UDPStreamer:port=\(port)] Send error: \(error.localizedDescription)")
+        _queue.async { @Sendable [weak self] in
+            self?._sendErrors &+= 1
+        }
     }
 
     private func recordSend(_ byteCount: Int) {
