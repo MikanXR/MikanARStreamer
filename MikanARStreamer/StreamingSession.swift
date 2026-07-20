@@ -100,9 +100,10 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     private let captureController = ARCaptureController()
     private let encoder = H264Encoder()
     private let packetizer = H264RTPPacketizer()
-    private let videoStreamer: UDPStreamer
-    private let depthStreamer: UDPStreamer
-    private let poseStreamer: UDPStreamer
+    // Recreated on each `start(config:)` to honor the config's host/basePort.
+    private var videoStreamer: UDPStreamer
+    private var depthStreamer: UDPStreamer
+    private var poseStreamer: UDPStreamer
 
     /// Per-streamer state tracker (indexed by port offset: 0=video, 1=depth, 2=pose).
     /// Mutated on _statusQueue only.
@@ -124,7 +125,10 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
 
     // MARK: - Init
 
-    public init(host: String, basePort: UInt16) {
+    /// - Parameters carry the *initial* streamer host/port. These are overridden by
+    ///   the config passed to ``start(config:)``, so the streamers are (re)created
+    ///   for the configured endpoint each time a session starts.
+    public init(host: String = "127.0.0.1", basePort: UInt16 = 5004) {
         self.videoStreamer = UDPStreamer(host: host, port: basePort)
         self.depthStreamer = UDPStreamer(host: host, port: basePort &+ 1)
         self.poseStreamer = UDPStreamer(host: host, port: basePort &+ 2)
@@ -154,7 +158,13 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         _running = true
         _framesCaptured = 0
         _framesEncoded = 0
+        // The encoder session is torn down on stop(); force it to be recreated on the
+        // first frame of this session so that stop()/start() can be cycled repeatedly.
+        _encoderInitialized = false
         streamerStates = [0: .connecting, 1: .connecting, 2: .connecting]
+
+        // (Re)create the UDP streamers for this session's configured endpoint.
+        recreateStreamers(host: config.host, basePort: config.basePort)
 
         // Apply capture settings.
         captureController.targetFPS = Double(config.fps)
@@ -305,6 +315,23 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
 
     /// Whether the encoder session has been created (lazy init on first frame).
     private var _encoderInitialized: Bool = false
+
+    // MARK: - Streamer lifecycle
+
+    /// Tear down and recreate the three UDP streamers bound to the given endpoint,
+    /// then re-wire their state-change callbacks. Called from ``start(config:)`` so
+    /// the config's `host`/`basePort` take effect (streamers can't be re-pointed in place).
+    private func recreateStreamers(host: String, basePort: UInt16) {
+        videoStreamer.stop()
+        depthStreamer.stop()
+        poseStreamer.stop()
+
+        videoStreamer = UDPStreamer(host: host, port: basePort)
+        depthStreamer = UDPStreamer(host: host, port: basePort &+ 1)
+        poseStreamer = UDPStreamer(host: host, port: basePort &+ 2)
+
+        setupStreamerCallbacks()
+    }
 
     // MARK: - Streamer state tracking
 
