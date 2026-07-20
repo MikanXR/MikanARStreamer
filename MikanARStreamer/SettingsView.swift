@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// User-facing configuration screen (Ticket A11).
 ///
@@ -18,6 +19,9 @@ struct SettingsView: View {
     @AppStorage(SettingsKey.fps) private var fps: TargetFPS = SettingsDefault.fps
     @AppStorage(SettingsKey.depthEnabled) private var depthEnabled: Bool = SettingsDefault.depthEnabled
     @AppStorage(SettingsKey.sendConfidence) private var sendConfidence: Bool = SettingsDefault.sendConfidence
+
+    /// Presents the "camera access needed" alert when permission is denied.
+    @State private var showPermissionAlert = false
 
     // MARK: - Derived state
 
@@ -41,6 +45,13 @@ struct SettingsView: View {
                 controlSection
             }
             .navigationTitle("Mikan AR Streamer")
+            .alert("Camera Access Needed", isPresented: $showPermissionAlert) {
+                Button("Open Settings") { openAppSettings() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Mikan AR Streamer needs camera access to capture the AR scene. "
+                     + "Enable it in Settings, then try connecting again.")
+            }
         }
     }
 
@@ -149,17 +160,37 @@ struct SettingsView: View {
     private func toggleConnection() {
         if isActive {
             session.stop()
-        } else {
-            let settings = AppSettings(
-                host: host,
-                basePort: basePort,
-                bitrate: bitrate,
-                fps: fps,
-                depthEnabled: depthEnabled,
-                sendConfidence: sendConfidence
-            )
-            session.start(config: settings.streamingConfig)
+            return
         }
+
+        // Gate on camera permission — ARKit fails silently without it.
+        switch ARCaptureController.cameraAuthorization() {
+        case .authorized:
+            startSession()
+        case .notDetermined:
+            ARCaptureController.requestCameraAccess { granted in
+                if granted { startSession() } else { showPermissionAlert = true }
+            }
+        case .denied:
+            showPermissionAlert = true
+        }
+    }
+
+    private func startSession() {
+        let settings = AppSettings(
+            host: host,
+            basePort: basePort,
+            bitrate: bitrate,
+            fps: fps,
+            depthEnabled: depthEnabled,
+            sendConfidence: sendConfidence
+        )
+        session.start(config: settings.streamingConfig)
+    }
+
+    private func openAppSettings() {
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        UIApplication.shared.open(url)
     }
 }
 

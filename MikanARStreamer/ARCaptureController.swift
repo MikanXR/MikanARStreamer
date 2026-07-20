@@ -1,4 +1,5 @@
 import ARKit
+import AVFoundation
 import Foundation
 import os
 import simd
@@ -23,8 +24,36 @@ struct CapturedFrame {
     let imageResolution: CGSize
 }
 
+/// Coarse camera-authorization outcome relevant to starting capture.
+enum CameraAuthorization {
+    case authorized
+    case denied        // includes `.restricted` — user cannot grant access here
+    case notDetermined // access has not yet been requested
+}
+
 /// Controls ARSession capture with frame-rate throttling and depth gating.
 final class ARCaptureController: NSObject, ARSessionDelegate, @unchecked Sendable {
+    // MARK: - Camera permission
+
+    /// Current camera authorization status. ARKit needs camera access; if this is
+    /// `.denied` the session would silently fail, so callers should gate on it.
+    static func cameraAuthorization() -> CameraAuthorization {
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized: return .authorized
+        case .denied, .restricted: return .denied
+        case .notDetermined: return .notDetermined
+        @unknown default: return .denied
+        }
+    }
+
+    /// Request camera access (only meaningful when status is `.notDetermined`).
+    /// The completion is always delivered on the main queue.
+    static func requestCameraAccess(_ completion: @escaping (Bool) -> Void) {
+        AVCaptureDevice.requestAccess(for: .video) { granted in
+            DispatchQueue.main.async { completion(granted) }
+        }
+    }
+
     // MARK: - Public API
 
     /// Closure invoked for each emitted (throttled) frame.

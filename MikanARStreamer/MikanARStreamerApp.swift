@@ -1,5 +1,6 @@
 import SwiftUI
 import ARKit
+import UIKit
 
 @main
 struct MikanARStreamerApp: App {
@@ -26,6 +27,23 @@ struct MikanARStreamerApp: App {
                 // without LiDAR — this is expected and handled gracefully.
                 lidarSupported = ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth)
                 hasChecked = true
+            }
+            .onReceive(NotificationCenter.default.publisher(
+                for: UIApplication.willResignActiveNotification)) { _ in
+                // ARKit sessions don't run backgrounded; stop cleanly when we resign
+                // active so we don't waste battery or leave the connection half-open.
+                // stop() fully tears down (flushes the encoder, cancels sockets) so a
+                // later start() re-initializes from scratch.
+                appState.streamingSession.stop()
+            }
+            .onReceive(appState.streamingSession.$connectionStatus) { status in
+                // Keep the screen awake only while a session is active.
+                let active: Bool
+                switch status {
+                case .connecting, .ready: active = true
+                case .stopped, .failed: active = false
+                }
+                UIApplication.shared.isIdleTimerDisabled = active
             }
         }
     }
