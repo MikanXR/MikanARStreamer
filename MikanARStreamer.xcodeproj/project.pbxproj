@@ -35,6 +35,8 @@
 		A1000125 /* H264RTPPacketizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000019 /* H264RTPPacketizer.swift */; };
 		A1000126 /* H264RTPPacketizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000019 /* H264RTPPacketizer.swift */; };
 		A1000127 /* H264RTPPacketizerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100001A /* H264RTPPacketizerTests.swift */; };
+		A1000128 /* AppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100001B /* AppSettings.swift */; };
+		A1000129 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100001C /* SettingsView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -67,6 +69,8 @@
 		A1000018 /* H264EncoderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = H264EncoderTests.swift; sourceTree = "<group>"; };
 		A1000019 /* H264RTPPacketizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = H264RTPPacketizer.swift; sourceTree = "<group>"; };
 		A100001A /* H264RTPPacketizerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = H264RTPPacketizerTests.swift; sourceTree = "<group>"; };
+		A100001B /* AppSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSettings.swift; sourceTree = "<group>"; };
+		A100001C /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		A1000020 /* MikanARStreamer.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MikanARStreamer.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A1000021 /* MikanARStreamerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MikanARStreamerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -115,6 +119,8 @@
 				A1000002 /* ContentView.swift */,
 				A1000003 /* AppState.swift */,
 				A1000004 /* CapabilityCheckView.swift */,
+				A100001B /* AppSettings.swift */,
+				A100001C /* SettingsView.swift */,
 				A1000007 /* ARCaptureController.swift */,
 				A1000008 /* RVLCodec.swift */,
 				A100000A /* DepthPacketFramer.swift */,
@@ -253,6 +259,8 @@
 				A1000125 /* H264RTPPacketizer.swift in Sources */,
 				A1000121 /* UDPStreamer.swift in Sources */,
 				A1000122 /* StreamingSession.swift in Sources */,
+				A1000128 /* AppSettings.swift in Sources */,
+				A1000129 /* SettingsView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

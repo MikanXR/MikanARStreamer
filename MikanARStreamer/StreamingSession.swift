@@ -17,19 +17,26 @@ public struct StreamingConfig: Sendable {
     public var fps: Int
     /// Whether to capture and stream scene-depth data.
     public var depthEnabled: Bool
+    /// Whether to include the per-pixel confidence plane in depth packets.
+    /// Ignored when ``depthEnabled`` is `false`. When `false`, depth packets carry a
+    /// trivial all-high-confidence placeholder plane (the wire format always includes
+    /// a confidence section), matching ``DepthPacketFramer``'s `nil`-confidence convention.
+    public var sendConfidence: Bool
 
     public init(
         host: String = "127.0.0.1",
         basePort: UInt16 = 5004,
         bitrate: Int = 6_000_000,
         fps: Int = 30,
-        depthEnabled: Bool = true
+        depthEnabled: Bool = true,
+        sendConfidence: Bool = true
     ) {
         self.host = host
         self.basePort = basePort
         self.bitrate = bitrate
         self.fps = fps
         self.depthEnabled = depthEnabled
+        self.sendConfidence = sendConfidence
     }
 }
 
@@ -272,11 +279,14 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
 
         // --- Depth channel (immediate, no encoder dependency) ---
         if config.depthEnabled, let depthBuffer = frame.depthPixelBuffer {
+            // Pass nil when confidence streaming is off — DepthPacketFramer substitutes
+            // an all-high-confidence placeholder rather than the captured plane.
+            let confidenceBuffer = config.sendConfidence ? frame.confidencePixelBuffer : nil
             let packets = DepthPacketFramer.buildDepthPackets(
                 frameSeq: frame.frameSeq,
                 timestampUs: frame.captureTimestampUs,
                 depthPixelBuffer: depthBuffer,
-                confidencePixelBuffer: frame.confidencePixelBuffer
+                confidencePixelBuffer: confidenceBuffer
             )
             for packet in packets {
                 depthStreamer.send(packet)

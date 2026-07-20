@@ -1,0 +1,168 @@
+import SwiftUI
+
+/// User-facing configuration screen (Ticket A11).
+///
+/// All fields persist via `@AppStorage`. The Connect/Disconnect button drives the
+/// injected ``StreamingSession``, and a colored indicator reflects `connectionStatus`.
+///
+/// - Note: Per the ticket's chosen edge-case handling, fields are **disabled while a
+///   session is active** — changing configuration requires disconnecting first.
+struct SettingsView: View {
+    @ObservedObject var session: StreamingSession
+
+    // MARK: - Persisted settings
+
+    @AppStorage(SettingsKey.host) private var host: String = SettingsDefault.host
+    @AppStorage(SettingsKey.basePort) private var basePort: Int = SettingsDefault.basePort
+    @AppStorage(SettingsKey.bitrate) private var bitrate: BitratePreset = SettingsDefault.bitrate
+    @AppStorage(SettingsKey.fps) private var fps: TargetFPS = SettingsDefault.fps
+    @AppStorage(SettingsKey.depthEnabled) private var depthEnabled: Bool = SettingsDefault.depthEnabled
+    @AppStorage(SettingsKey.sendConfidence) private var sendConfidence: Bool = SettingsDefault.sendConfidence
+
+    // MARK: - Derived state
+
+    /// Whether a session is currently active (connecting or streaming). Editing is
+    /// disabled while active.
+    private var isActive: Bool {
+        switch session.connectionStatus {
+        case .connecting, .ready: return true
+        case .stopped, .failed: return false
+        }
+    }
+
+    private var hostIsValid: Bool { AppSettings.isValidHost(host) }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                connectionSection
+                streamSection
+                depthSection
+                controlSection
+            }
+            .navigationTitle("Mikan AR Streamer")
+        }
+    }
+
+    // MARK: - Sections
+
+    private var connectionSection: some View {
+        Section("Mikan Destination") {
+            HStack {
+                TextField("Host (IP or hostname)", text: $host)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled(true)
+                    .keyboardType(.URL)
+                if !hostIsValid {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                        .accessibilityLabel("Invalid host")
+                }
+            }
+
+            Stepper(value: $basePort, in: 1024...65533) {
+                HStack {
+                    Text("Base Port")
+                    Spacer()
+                    Text("\(basePort)").foregroundStyle(.secondary)
+                }
+            }
+        }
+        .disabled(isActive)
+    }
+
+    private var streamSection: some View {
+        Section("Video") {
+            Picker("Bitrate", selection: $bitrate) {
+                ForEach(BitratePreset.allCases) { preset in
+                    Text(preset.label).tag(preset)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            Picker("Target FPS", selection: $fps) {
+                ForEach(TargetFPS.allCases) { option in
+                    Text(option.label).tag(option)
+                }
+            }
+            .pickerStyle(.segmented)
+        }
+        .disabled(isActive)
+    }
+
+    private var depthSection: some View {
+        Section("Depth") {
+            Toggle("Stream Depth", isOn: $depthEnabled)
+            Toggle("Send Confidence Map", isOn: $sendConfidence)
+                .disabled(!depthEnabled)
+                .foregroundStyle(depthEnabled ? .primary : .secondary)
+        }
+        .disabled(isActive)
+    }
+
+    private var controlSection: some View {
+        Section {
+            statusRow
+            Button(action: toggleConnection) {
+                Text(isActive ? "Disconnect" : "Connect")
+                    .frame(maxWidth: .infinity)
+                    .fontWeight(.semibold)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(isActive ? .red : .blue)
+            .disabled(!isActive && !hostIsValid)
+        }
+    }
+
+    private var statusRow: some View {
+        HStack(spacing: 10) {
+            Circle()
+                .fill(statusColor)
+                .frame(width: 12, height: 12)
+            Text(statusText)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    // MARK: - Status presentation
+
+    private var statusColor: Color {
+        switch session.connectionStatus {
+        case .stopped: return .gray
+        case .connecting: return .yellow
+        case .ready: return .green
+        case .failed: return .red
+        }
+    }
+
+    private var statusText: String {
+        switch session.connectionStatus {
+        case .stopped: return "Disconnected"
+        case .connecting: return "Connecting…"
+        case .ready: return "Streaming"
+        case .failed(let reason): return "Failed: \(reason)"
+        }
+    }
+
+    // MARK: - Actions
+
+    private func toggleConnection() {
+        if isActive {
+            session.stop()
+        } else {
+            let settings = AppSettings(
+                host: host,
+                basePort: basePort,
+                bitrate: bitrate,
+                fps: fps,
+                depthEnabled: depthEnabled,
+                sendConfidence: sendConfidence
+            )
+            session.start(config: settings.streamingConfig)
+        }
+    }
+}
+
+#Preview {
+    SettingsView(session: StreamingSession())
+}
