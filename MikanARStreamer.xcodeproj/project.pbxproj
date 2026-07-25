@@ -38,10 +38,13 @@
 		A1000128 /* AppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100001B /* AppSettings.swift */; };
 		A1000129 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100001C /* SettingsView.swift */; };
 		A100012A /* StatsOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100001D /* StatsOverlayView.swift */; };
+		AA7EE76B3015361300C4439E /* ARCaptureController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000007 /* ARCaptureController.swift */; };
+		AA7EE76C3015361300C4439E /* H264Encoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000017 /* H264Encoder.swift */; };
+		AA7EE76D3015361300C4439E /* VideoToolbox.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A1000015 /* VideoToolbox.framework */; };
+		AA7EE76E3015361300C4439E /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A1000013 /* Foundation.framework */; };
+		AA7EE7713015368A00C4439E /* RVLTestVectorExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA7EE7703015368A00C4439E /* RVLTestVectorExporter.swift */; };
+		AA7EE7733015396100C4439E /* RVLCrossCheckTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA7EE7723015396100C4439E /* RVLCrossCheckTests.swift */; };
 /* End PBXBuildFile section */
-
-/* Begin PBXContainerItemProxy section */
-/* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
 		A1000001 /* MikanARStreamerApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MikanARStreamerApp.swift; sourceTree = "<group>"; };
@@ -53,19 +56,19 @@
 		A1000007 /* ARCaptureController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ARCaptureController.swift; sourceTree = "<group>"; };
 		A1000008 /* RVLCodec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RVLCodec.swift; sourceTree = "<group>"; };
 		A1000009 /* RVLCodecTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RVLCodecTests.swift; sourceTree = "<group>"; };
+		A100000A /* DepthPacketFramer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DepthPacketFramer.swift; sourceTree = "<group>"; };
+		A100000B /* DepthPacketFramerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DepthPacketFramerTests.swift; sourceTree = "<group>"; };
+		A100000C /* PosePacketFramer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PosePacketFramer.swift; sourceTree = "<group>"; };
+		A100000D /* PosePacketFramerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PosePacketFramerTests.swift; sourceTree = "<group>"; };
+		A100000E /* UDPStreamer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UDPStreamer.swift; sourceTree = "<group>"; };
+		A100000F /* StreamingSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamingSession.swift; sourceTree = "<group>"; };
 		A1000010 /* UIKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UIKit.framework; path = Systems/Library/Frameworks/UIKit.framework; sourceTree = DEVELOPER_DIR; };
 		A1000011 /* SwiftUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = Systems/Library/Frameworks/SwiftUI.framework; sourceTree = DEVELOPER_DIR; };
 		A1000012 /* ARKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = ARKit.framework; path = Systems/Library/Frameworks/ARKit.framework; sourceTree = DEVELOPER_DIR; };
 		A1000013 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Systems/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 		A1000014 /* XCTest.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = XCTest.framework; path = Systems/Library/Frameworks/XCTest.framework; sourceTree = DEVELOPER_DIR; };
-		A100000A /* DepthPacketFramer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DepthPacketFramer.swift; sourceTree = "<group>"; };
-		A100000B /* DepthPacketFramerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DepthPacketFramerTests.swift; sourceTree = "<group>"; };
-		A100000C /* PosePacketFramer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PosePacketFramer.swift; sourceTree = "<group>"; };
-		A100000D /* PosePacketFramerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PosePacketFramerTests.swift; sourceTree = "<group>"; };
 		A1000015 /* VideoToolbox.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = VideoToolbox.framework; path = Systems/Library/Frameworks/VideoToolbox.framework; sourceTree = DEVELOPER_DIR; };
 		A1000016 /* Network.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Network.framework; path = Developers/Library/Frameworks/Network.framework; sourceTree = DEVELOPER_DIR; };
-		A100000E /* UDPStreamer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UDPStreamer.swift; sourceTree = "<group>"; };
-		A100000F /* StreamingSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamingSession.swift; sourceTree = "<group>"; };
 		A1000017 /* H264Encoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = H264Encoder.swift; sourceTree = "<group>"; };
 		A1000018 /* H264EncoderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = H264EncoderTests.swift; sourceTree = "<group>"; };
 		A1000019 /* H264RTPPacketizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = H264RTPPacketizer.swift; sourceTree = "<group>"; };
@@ -75,6 +78,8 @@
 		A100001D /* StatsOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatsOverlayView.swift; sourceTree = "<group>"; };
 		A1000020 /* MikanARStreamer.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MikanARStreamer.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A1000021 /* MikanARStreamerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MikanARStreamerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		AA7EE7703015368A00C4439E /* RVLTestVectorExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RVLTestVectorExporter.swift; sourceTree = "<group>"; };
+		AA7EE7723015396100C4439E /* RVLCrossCheckTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RVLCrossCheckTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -96,8 +101,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				A1000114 /* XCTest.framework in Frameworks */,
-				A1000115 /* VideoToolbox.framework in Frameworks */,
-				A1000113 /* Foundation.framework in Frameworks */,
+				AA7EE76D3015361300C4439E /* VideoToolbox.framework in Frameworks */,
+				AA7EE76E3015361300C4439E /* Foundation.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -111,6 +116,7 @@
 				A1000310 /* MikanARStreamerTests */,
 				A1000302 /* Frameworks */,
 				A1000303 /* Products */,
+				AA7EE76F3015361300C4439E /* Recovered References */,
 			);
 			sourceTree = "<group>";
 		};
@@ -126,6 +132,7 @@
 				A100001D /* StatsOverlayView.swift */,
 				A1000007 /* ARCaptureController.swift */,
 				A1000008 /* RVLCodec.swift */,
+				AA7EE7703015368A00C4439E /* RVLTestVectorExporter.swift */,
 				A100000A /* DepthPacketFramer.swift */,
 				A100000C /* PosePacketFramer.swift */,
 				A1000017 /* H264Encoder.swift */,
@@ -163,6 +170,7 @@
 		A1000310 /* MikanARStreamerTests */ = {
 			isa = PBXGroup;
 			children = (
+				AA7EE7723015396100C4439E /* RVLCrossCheckTests.swift */,
 				A1000009 /* RVLCodecTests.swift */,
 				A100000B /* DepthPacketFramerTests.swift */,
 				A100000D /* PosePacketFramerTests.swift */,
@@ -170,6 +178,14 @@
 				A100001A /* H264RTPPacketizerTests.swift */,
 			);
 			path = MikanARStreamerTests;
+			sourceTree = "<group>";
+		};
+		AA7EE76F3015361300C4439E /* Recovered References */ = {
+			isa = PBXGroup;
+			children = (
+				A1000014 /* XCTest.framework */,
+			);
+			name = "Recovered References";
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -256,6 +272,7 @@
 				A1000104 /* CapabilityCheckView.swift in Sources */,
 				A1000105 /* ARCaptureController.swift in Sources */,
 				A1000106 /* RVLCodec.swift in Sources */,
+				AA7EE7713015368A00C4439E /* RVLTestVectorExporter.swift in Sources */,
 				A1000108 /* DepthPacketFramer.swift in Sources */,
 				A100011D /* PosePacketFramer.swift in Sources */,
 				A1000123 /* H264Encoder.swift in Sources */,
@@ -272,11 +289,12 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				A1000105 /* ARCaptureController.swift in Sources */,
+				AA7EE76B3015361300C4439E /* ARCaptureController.swift in Sources */,
 				A100011B /* RVLCodec.swift in Sources */,
+				AA7EE7733015396100C4439E /* RVLCrossCheckTests.swift in Sources */,
 				A100011C /* DepthPacketFramer.swift in Sources */,
 				A100011F /* PosePacketFramer.swift in Sources */,
-				A1000123 /* H264Encoder.swift in Sources */,
+				AA7EE76C3015361300C4439E /* H264Encoder.swift in Sources */,
 				A1000126 /* H264RTPPacketizer.swift in Sources */,
 				A1000107 /* RVLCodecTests.swift in Sources */,
 				A1000109 /* DepthPacketFramerTests.swift in Sources */,
