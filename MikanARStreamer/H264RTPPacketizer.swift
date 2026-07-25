@@ -60,8 +60,10 @@ public final class H264RTPPacketizer {
     /// Fixed RTP header size in bytes (V/P/X/CC/M/PT + seq + timestamp + SSRC; CC=0).
     private let rtpHeaderSize = 12
 
-    /// Fixed RFC 5285 extension size in bytes: 4-byte header + 12-byte payload.
-    private let extensionSize = 16
+    /// Fixed RFC 5285 one-byte-header extension size in bytes: 4-byte generic
+    /// extension header (0xBEDE cookie + length) + 1-byte per-element ID/length +
+    /// 12-byte payload, padded to the next 4-byte boundary (+3 bytes).
+    private let extensionSize = 20
 
     // MARK: - Init
 
@@ -343,22 +345,45 @@ public final class H264RTPPacketizer {
         return header
     }
 
-    /// Build the RFC 5285 extension header (4 bytes) + payload (12 bytes).
+    /// Build the RFC 5285 §4.2 one-byte-header extension block (20 bytes total).
     ///
-    /// Header: `0x10 0x00` (defined-ID=1) + `0x00 0x03` (length=3 × 4 = 12 bytes).
-    /// Payload: `frameSeq(4B) | captureTimestampUs(8B)` — all big-endian.
+    /// Layout:
+    ///  - Bytes 0-1: `0xBE 0xDE` — the fixed magic cookie identifying a one-byte-header
+    ///    extension block (NOT the per-element ID - this is the generic extension
+    ///    header's "defined by profile" field, mandated by the RFC).
+    ///  - Bytes 2-3: length, in 32-bit words, of everything that follows (`0x00 0x04`
+    ///    = 4 words = 16 bytes: the 1-byte element header + 12-byte payload + 3 bytes
+    ///    of zero padding to reach the 4-byte boundary).
+    ///  - Byte 4: the one-byte per-element header - upper nibble = local ID
+    ///    (`kARKitRTPHeaderExtensionId` = 1 on the Mikan side), lower nibble =
+    ///    payload length - 1 (12 - 1 = 11 = 0xB), so `0x1B`.
+    ///  - Bytes 5-16: `frameSeq(4B) | captureTimestampUs(8B)`, big-endian.
+    ///  - Bytes 17-19: zero padding.
+    ///
+    /// A prior version of this function wrote `0x10 0x00 0x00 0x03` followed
+    /// directly by the 12-byte payload (16 bytes, no per-element header, no
+    /// padding) - missing the mandatory 0xBEDE cookie entirely, so GStreamer's RTP
+    /// extension demuxer on the Mikan side never recognized this as a valid
+    /// extension block at all (silently dropped, never even reaching Mikan's
+    /// frameSeq=1 lookup) - see MikanXR's
+    /// "no frameSeq RTP header extension meta was present" log.
     private func makeExtensionPayload(frameSeq: UInt32, timestampUs: UInt64) -> [UInt8] {
         var payload = [UInt8]()
-        payload.append(0x10)
+        payload.append(0xBE)
+        payload.append(0xDE)
         payload.append(0x00)
-        payload.append(0x00)
-        payload.append(0x03)
+        payload.append(0x04)
+
+        // Per-element one-byte header: ID=1 (upper nibble), length-1=11 (lower nibble).
+        payload.append(0x1B)
 
         let seqBytes = withUnsafeBytes(of: frameSeq.bigEndian) { Array($0) }
         payload.append(contentsOf: seqBytes)
 
         let tsBytes = withUnsafeBytes(of: timestampUs.bigEndian) { Array($0) }
         payload.append(contentsOf: tsBytes)
+
+        payload.append(contentsOf: [0x00, 0x00, 0x00])
 
         return payload
     }

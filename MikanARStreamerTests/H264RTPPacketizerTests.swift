@@ -182,18 +182,29 @@ final class H264RTPPacketizerTests: XCTestCase {
         return (version, padding, hasExtension, cc, pt, seq, ts, ssrc)
     }
 
+    /// Parses a real RFC 5285 §4.2 one-byte-header extension block: `0xBEDE` magic
+    /// cookie + 32-bit-word length, then a single one-byte element header
+    /// (ID<<4 | length-1) followed by the payload - independent of
+    /// H264RTPPacketizer's own implementation, so this actually catches wire-format
+    /// bugs instead of just mirroring them.
     private func parseRTPExtension(_ packet: Data) -> (frameSeq: UInt32, timestampUs: UInt64)? {
-        guard packet.count >= 28 else { return nil }
-        guard UInt16(packet[12]) == 0x10, UInt16(packet[13]) == 0x00 else { return nil }
+        guard packet.count >= 32 else { return nil }
+        guard packet[12] == 0xBE, packet[13] == 0xDE else { return nil }
         let length = UInt16(packet[14]) << 8 | UInt16(packet[15])
-        guard length == 3 else { return nil }
-        let frameSeq = UInt32(packet[16]) << 24 | UInt32(packet[17]) << 16 | UInt32(packet[18]) << 8 | UInt32(packet[19])
-        let timestampUs = UInt64(packet[20]) << 56 | UInt64(packet[21]) << 48 | UInt64(packet[22]) << 40 | UInt64(packet[23]) << 32 | UInt64(packet[24]) << 24 | UInt64(packet[25]) << 16 | UInt64(packet[26]) << 8 | UInt64(packet[27])
+        guard length == 4 else { return nil }
+
+        let elementHeader = packet[16]
+        let localID = (elementHeader >> 4) & 0x0F
+        let elementLength = Int(elementHeader & 0x0F) + 1
+        guard localID == 1, elementLength == 12 else { return nil }
+
+        let frameSeq = UInt32(packet[17]) << 24 | UInt32(packet[18]) << 16 | UInt32(packet[19]) << 8 | UInt32(packet[20])
+        let timestampUs = UInt64(packet[21]) << 56 | UInt64(packet[22]) << 48 | UInt64(packet[23]) << 40 | UInt64(packet[24]) << 32 | UInt64(packet[25]) << 24 | UInt64(packet[26]) << 16 | UInt64(packet[27]) << 8 | UInt64(packet[28])
         return (frameSeq, timestampUs)
     }
 
     private func rtpPayload(from packet: Data) -> Data {
-        return Data(packet[28...])
+        return Data(packet[32...])
     }
 
     // MARK: - Tests
@@ -311,8 +322,8 @@ final class H264RTPPacketizerTests: XCTestCase {
             XCTAssertEqual(ext?.frameSeq, 1)
             XCTAssertEqual(ext?.timestampUs, 1_000_000)
 
-            let fuIndicator = packet[28]
-            let fuHeader = packet[29]
+            let fuIndicator = packet[32]
+            let fuHeader = packet[33]
             XCTAssertEqual(fuIndicator, 0x7C)
             XCTAssertEqual(fuHeader & 0x1F, 5)
 
@@ -327,7 +338,7 @@ final class H264RTPPacketizerTests: XCTestCase {
                 XCTAssertFalse((packet[1] & 0x80) != 0)
             }
 
-            reassembled.append(contentsOf: packet[30..<packet.count])
+            reassembled.append(contentsOf: packet[34..<packet.count])
         }
         XCTAssertEqual(reassembled, Array(nalData.dropFirst()))
     }
@@ -343,8 +354,8 @@ final class H264RTPPacketizerTests: XCTestCase {
 
         let packets = packetizer.packetize(frame)
         XCTAssertGreaterThan(packets.count, 1)
-        XCTAssertEqual(packets[0][28], 0x5C)
-        XCTAssertEqual(packets[0][29] & 0x1F, 1)
+        XCTAssertEqual(packets[0][32], 0x5C)
+        XCTAssertEqual(packets[0][33] & 0x1F, 1)
     }
 
     func testKeyframePrependsSPSPPS() {
@@ -386,8 +397,8 @@ final class H264RTPPacketizerTests: XCTestCase {
     func testPacketSizeWithinMTU() {
         let packetizer = H264RTPPacketizer()
         // Largest NAL that still fits in a single datagram within the MTU:
-        // MaxUDPPayloadSize minus the 12-byte RTP header and 16-byte extension.
-        let rtpOverhead = 12 + 16
+        // MaxUDPPayloadSize minus the 12-byte RTP header and 20-byte extension.
+        let rtpOverhead = 12 + 20
         let maxSingleNAL = MaxUDPPayloadSize - rtpOverhead
         var nalData = [UInt8]()
         nalData.append(0x01)
