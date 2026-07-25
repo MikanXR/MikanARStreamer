@@ -129,8 +129,13 @@ public final class H264Encoder: @unchecked Sendable {
                              value: kCFBooleanFalse)
         VTSessionSetProperty(s, key: kVTCompressionPropertyKey_AverageBitRate,
                              value: bitrate as CFNumber)
+        // DataRateLimits takes (bytes, seconds) pairs - "no more than N bytes may be
+        // produced in any given window of that many seconds" - NOT bits/sec like
+        // AverageBitRate. Allow up to 2x the average bitrate (converted to bytes)
+        // over a 1-second window, to give the rate controller headroom for busy frames.
+        let bytesPerSecondCap = (bitrate * 2) / 8
         VTSessionSetProperty(s, key: kVTCompressionPropertyKey_DataRateLimits,
-                             value: [bitrate * 2, bitrate / 2] as CFArray)
+                             value: [bytesPerSecondCap, 1] as CFArray)
 
         let keyframeInterval = max(fps, 1)
         VTSessionSetProperty(s, key: kVTCompressionPropertyKey_MaxKeyFrameInterval,
