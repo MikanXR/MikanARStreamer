@@ -22,5 +22,9 @@
 	<string>Mikan AR Streamer uses the camera and LiDAR scanner to capture real-world depth data for augmented reality streaming.</string>
 	<key>NSMotionUsageDescription</key>
 	<string>Mikan AR Streamer uses device motion data to track camera pose for AR streaming.</string>
+	<key>UIFileSharingEnabled</key>
+	<true/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
 </dict>
 </plist>

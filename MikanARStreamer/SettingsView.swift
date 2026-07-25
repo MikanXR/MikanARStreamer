@@ -23,6 +23,11 @@ struct SettingsView: View {
     /// Presents the "camera access needed" alert when permission is denied.
     @State private var showPermissionAlert = false
 
+    // MARK: - RVL test vector capture (ticket A9 follow-up, debug tool)
+
+    @State private var testVectorDescription: String = ""
+    @State private var testVectorStatus: String?
+
     // MARK: - Derived state
 
     /// Whether a session is currently active (connecting or streaming). Editing is
@@ -49,6 +54,9 @@ struct SettingsView: View {
                             .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
                             .listRowBackground(Color.clear)
                     }
+                }
+                if isActive && depthEnabled {
+                    debugSection
                 }
             }
             .navigationTitle("Mikan AR Streamer")
@@ -132,6 +140,36 @@ struct SettingsView: View {
         }
     }
 
+    /// RVL cross-check test-vector capture (ticket A9 follow-up) - a debug tool to
+    /// get real on-device depth captures into `docs/rvl_test_vectors.json`, rather
+    /// than the synthetic/transliterated vectors used so far. Only shown while
+    /// streaming with depth enabled, since that's the only time a real depth
+    /// buffer is available to capture.
+    private var debugSection: some View {
+        Section("Debug: RVL Test Vector Capture") {
+            TextField("Description (e.g. hand_closeup)", text: $testVectorDescription)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled(true)
+
+            Button("Capture Next Depth Frame") {
+                captureTestVector()
+            }
+            .disabled(testVectorDescription.trimmingCharacters(in: .whitespaces).isEmpty)
+
+            if let testVectorStatus {
+                Text(testVectorStatus)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Text("Exports to \(RVLTestVectorExporter.exportedFilePath) — pull it via the Files app "
+                 + "(On My iPhone/iPad > Mikan AR Streamer) and copy into docs/rvl_test_vectors.json "
+                 + "in both repos.")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+        }
+    }
+
     private var statusRow: some View {
         HStack(spacing: 10) {
             Circle()
@@ -198,6 +236,21 @@ struct SettingsView: View {
     private func openAppSettings() {
         guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
         UIApplication.shared.open(url)
+    }
+
+    private func captureTestVector() {
+        let description = testVectorDescription.trimmingCharacters(in: .whitespaces)
+        guard !description.isEmpty else { return }
+
+        testVectorStatus = "Waiting for next depth frame…"
+        session.captureNextDepthFrameAsTestVector(description: description) { result in
+            switch result {
+            case .success:
+                testVectorStatus = "Captured \"\(description)\" ✓"
+            case .failure(let error):
+                testVectorStatus = "Capture failed: \(error.localizedDescription)"
+            }
+        }
     }
 }
 

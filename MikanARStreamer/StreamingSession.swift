@@ -170,6 +170,14 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     /// on the main thread in `start()`, read on the ARKit capture thread in `processFrame`.
     private var _config: StreamingConfig?
 
+    /// Pending request for the next real-data RVL test-vector capture (ticket A9
+    /// follow-up - see `RVLTestVectorExporter`), or nil. One-shot: set from the main
+    /// thread by `captureNextDepthFrameAsTestVector`, consumed and cleared on the
+    /// ARKit capture thread in `processFrame` the next time a depth buffer arrives -
+    /// guarded by `_stateLock` like `_config` above, for the same cross-thread reason
+    /// (the callback closure crosses threads too, not just the description).
+    private var _pendingTestVectorCapture: (description: String, onCaptured: (Result<String, Error>) -> Void)?
+
     /// Whether the session is currently running. Only ever read/written from the main
     /// thread (`start()`/`stop()`), so unlike the fields above this needs no lock.
     private var _running: Bool = false
@@ -280,6 +288,17 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         poseStreamer.stop()
 
         connectionStatus = .stopped
+    }
+
+    /// Requests that the next depth frame be captured as a real-data RVL test
+    /// vector (ticket A9 follow-up - see `RVLTestVectorExporter`). One-shot: the
+    /// request is cleared after the next frame with a depth buffer, regardless of
+    /// outcome, so a stuck/degraded-tracking frame can't leave it pending forever.
+    /// `onCaptured` is called on the main thread with the result.
+    public func captureNextDepthFrameAsTestVector(description: String, onCaptured: @escaping (Result<String, Error>) -> Void) {
+        os_unfair_lock_lock(&_stateLock)
+        _pendingTestVectorCapture= (description, onCaptured)
+        os_unfair_lock_unlock(&_stateLock)
     }
 
     /// Return the underlying ARSession for overlay views.
@@ -429,6 +448,22 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         // --- Depth channel (immediate, no encoder dependency) ---
         if config.depthEnabled {
             if let depthBuffer = frame.depthPixelBuffer {
+                // Fulfill a pending test-vector capture request (ticket A9 follow-up),
+                // if any, using this frame's real depth data.
+                os_unfair_lock_lock(&_stateLock)
+                let pendingCapture= _pendingTestVectorCapture
+                _pendingTestVectorCapture= nil
+                os_unfair_lock_unlock(&_stateLock)
+                if let pendingCapture {
+                    do {
+                        try RVLTestVectorExporter.capture(description: pendingCapture.description, depthPixelBuffer: depthBuffer)
+                        let path= RVLTestVectorExporter.exportedFilePath
+                        DispatchQueue.main.async { pendingCapture.onCaptured(.success(path)) }
+                    } catch {
+                        DispatchQueue.main.async { pendingCapture.onCaptured(.failure(error)) }
+                    }
+                }
+
                 // Pass nil when confidence streaming is off — DepthPacketFramer substitutes
                 // an all-high-confidence placeholder rather than the captured plane.
                 let confidenceBuffer = config.sendConfidence ? frame.confidencePixelBuffer : nil

@@ -109,6 +109,19 @@ public struct DepthPacketFramer {
         }
     }
 
+    /// Real (not synthetic) depth + its RVL-compressed bytes, for building test
+    /// vectors from an actual on-device capture (ticket A9 follow-up - see
+    /// RVLTestVectorExporter). Exposed as `public` since `convertDepthBufferToMillimeters`
+    /// below stays private - callers outside this file shouldn't need the raw
+    /// millimeter-conversion step for anything except this specific use case.
+    public static func captureDepthAndRVLBytes(depthPixelBuffer: CVPixelBuffer) -> (width: Int, height: Int, depthMM: [UInt16], rvlBytes: [UInt8]) {
+        let width = CVPixelBufferGetWidth(depthPixelBuffer)
+        let height = CVPixelBufferGetHeight(depthPixelBuffer)
+        let depthMM = convertDepthBufferToMillimeters(depthPixelBuffer)
+        let rvlBytes = rvlEncode(depthMM)
+        return (width, height, depthMM, rvlBytes)
+    }
+
     // MARK: - Depth conversion (CVPixelBuffer path)
 
     /// Convert a `kCVPixelFormatType_DepthFloat32` pixel buffer to a flat `[UInt16]`
