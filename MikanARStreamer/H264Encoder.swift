@@ -81,6 +81,10 @@ public final class H264Encoder: @unchecked Sendable {
     private var _session: VTCompressionSession?
     private var _width: Int32 = 0
     private var _height: Int32 = 0
+    // Last bitrate/fps passed to start(), kept so doEncode() can recreate the
+    // session with the same settings if the source dimensions change mid-stream.
+    private var _bitrate: Int = 0
+    private var _fps: Int = 30
 
     // MARK: - Init
 
@@ -100,6 +104,9 @@ public final class H264Encoder: @unchecked Sendable {
             print("[H264Encoder] Refusing to create session with zero dimensions")
             return
         }
+
+        _bitrate = bitrate
+        _fps = fps
 
         let refcon = Unmanaged.passUnretained(self).toOpaque()
 
@@ -157,7 +164,7 @@ public final class H264Encoder: @unchecked Sendable {
     // MARK: - Encode
 
     private func doEncode(frame: CapturedFrame) {
-        guard let session = _session else {
+        guard _session != nil else {
             print("[H264Encoder] No session — dropping frame \(frame.frameSeq)")
             return
         }
@@ -166,7 +173,15 @@ public final class H264Encoder: @unchecked Sendable {
         let newHeight = Int32(CVPixelBufferGetHeight(frame.colorPixelBuffer))
 
         if newWidth != _width || newHeight != _height {
-            print("[H264Encoder] Dimension change (\(_width)x\(_height) → \(newWidth)x\(newHeight)) — session needs recreation")
+            print("[H264Encoder] Dimension change (\(_width)x\(_height) → \(newWidth)x\(newHeight)) — recreating session")
+            // Reuses the bitrate/fps from the last start() call. Runs on _queue (same
+            // queue doEncode/doStop/outputCallback already use), so this doesn't need
+            // any extra synchronization beyond what start()/doStop() already do.
+            start(width: Int(newWidth), height: Int(newHeight), bitrate: _bitrate, fps: _fps)
+        }
+
+        guard let session = _session else {
+            print("[H264Encoder] Session (re)creation failed — dropping frame \(frame.frameSeq)")
             return
         }
 

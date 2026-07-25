@@ -2,6 +2,7 @@ import ARKit
 import CoreMedia
 import Foundation
 import SwiftUI
+import os
 
 // MARK: - Configuration
 
@@ -132,15 +133,26 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     /// Serial queue for recomputing aggregate status after a streamer state change.
     private let _statusQueue = DispatchQueue(label: "com.mikan.ARStreamer.SessionStatus")
 
-    /// Monotonic frame counter for stats.
+    // `_framesCaptured`/`_framesEncoded`/`_rawDepthBytes`/`_compressedDepthBytes`/
+    // `_depthNilCount`/`_encoderInitialized`/`_config` below are written from at
+    // least three different threads (ARKit's capture-delegate thread via
+    // `processFrame`, `H264Encoder`'s internal queue via `handleEncodedFrame`, and
+    // `_statusQueue` via `sampleStats`/`publishStats`), plus reset from the main
+    // thread in `start()`. `@unchecked Sendable` on this class only silences the
+    // compiler's Sendable check — it does not make these accesses safe on its own,
+    // so every access to a field below goes through `_stateLock` (same pattern as
+    // `ARCaptureController`'s `stateLock`).
+    private var _stateLock = os_unfair_lock()
+
+    /// Monotonic frame counter for stats. Guarded by `_stateLock`.
     private var _framesCaptured: UInt64 = 0
-    /// Monotonic encode counter for stats.
+    /// Monotonic encode counter for stats. Guarded by `_stateLock`.
     private var _framesEncoded: UInt64 = 0
-    /// Cumulative raw (uncompressed) depth bytes seen — for the RVL ratio.
+    /// Cumulative raw (uncompressed) depth bytes seen — for the RVL ratio. Guarded by `_stateLock`.
     private var _rawDepthBytes: UInt64 = 0
-    /// Cumulative RVL-compressed depth bytes produced — for the RVL ratio.
+    /// Cumulative RVL-compressed depth bytes produced — for the RVL ratio. Guarded by `_stateLock`.
     private var _compressedDepthBytes: UInt64 = 0
-    /// Cumulative count of frames where depth was requested but ARKit returned nil.
+    /// Cumulative count of frames where depth was requested but ARKit returned nil. Guarded by `_stateLock`.
     private var _depthNilCount: UInt64 = 0
 
     // MARK: - Rolling-stats sampling (owned by _statusQueue via the timer)
@@ -154,10 +166,12 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     private var _lastRawDepthBytes: UInt64 = 0
     private var _lastCompressedDepthBytes: UInt64 = 0
 
-    /// Current streaming config (nil when stopped).
+    /// Current streaming config (nil when stopped). Guarded by `_stateLock` — written
+    /// on the main thread in `start()`, read on the ARKit capture thread in `processFrame`.
     private var _config: StreamingConfig?
 
-    /// Whether the session is currently running.
+    /// Whether the session is currently running. Only ever read/written from the main
+    /// thread (`start()`/`stop()`), so unlike the fields above this needs no lock.
     private var _running: Bool = false
 
     // MARK: - Init
@@ -196,8 +210,10 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
             return
         }
 
-        _config = config
         _running = true
+
+        os_unfair_lock_lock(&_stateLock)
+        _config = config
         _framesCaptured = 0
         _framesEncoded = 0
         _rawDepthBytes = 0
@@ -206,6 +222,8 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         // The encoder session is torn down on stop(); force it to be recreated on the
         // first frame of this session so that stop()/start() can be cycled repeatedly.
         _encoderInitialized = false
+        os_unfair_lock_unlock(&_stateLock)
+
         streamerStates = [0: .connecting, 1: .connecting, 2: .connecting]
 
         // (Re)create the UDP streamers for this session's configured endpoint.
@@ -275,11 +293,14 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     private func startStatsTimer() {
         stopStatsTimer()
 
-        _lastStatsTime = CACurrentMediaTime()
+        os_unfair_lock_lock(&_stateLock)
         _lastFramesCaptured = _framesCaptured
-        _lastVideoBytes = videoStreamer.bytesSent
         _lastRawDepthBytes = _rawDepthBytes
         _lastCompressedDepthBytes = _compressedDepthBytes
+        os_unfair_lock_unlock(&_stateLock)
+
+        _lastStatsTime = CACurrentMediaTime()
+        _lastVideoBytes = videoStreamer.bytesSent
 
         let timer = DispatchSource.makeTimerSource(queue: _statusQueue)
         timer.schedule(deadline: .now() + statsInterval, repeating: statsInterval)
@@ -294,16 +315,18 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     }
 
     /// Compute rolling metrics over the last interval and publish a snapshot.
-    /// Runs on `_statusQueue`; reads cross-thread counters (fine for a debug overlay).
+    /// Runs on `_statusQueue`; reads cross-thread counters via `_stateLock`.
     private func sampleStats() {
         let now = CACurrentMediaTime()
         let dt = now - _lastStatsTime
         guard dt > 0 else { return }
 
+        os_unfair_lock_lock(&_stateLock)
         let framesNow = _framesCaptured
-        let videoBytesNow = videoStreamer.bytesSent
         let rawNow = _rawDepthBytes
         let compNow = _compressedDepthBytes
+        os_unfair_lock_unlock(&_stateLock)
+        let videoBytesNow = videoStreamer.bytesSent
 
         let fps = Double(framesNow &- _lastFramesCaptured) / dt
         let bitrate = Double(videoBytesNow &- _lastVideoBytes) * 8.0 / dt
@@ -336,6 +359,12 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         let depthErrors = depthStreamer.sendErrors
         let poseErrors = poseStreamer.sendErrors
 
+        os_unfair_lock_lock(&_stateLock)
+        let framesCaptured = _framesCaptured
+        let framesEncoded = _framesEncoded
+        let depthNilCount = _depthNilCount
+        os_unfair_lock_unlock(&_stateLock)
+
         let newStats = SessionStats(
             video: StreamerStats(
                 packetsSent: videoStreamer.packetsSent,
@@ -358,12 +387,12 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
                 state: poseStreamer.state,
                 port: poseStreamer.port
             ),
-            framesCaptured: _framesCaptured,
-            framesEncoded: _framesEncoded,
+            framesCaptured: framesCaptured,
+            framesEncoded: framesEncoded,
             measuredFPS: measuredFPS,
             videoBitrateBps: videoBitrateBps,
             rvlCompressionRatio: rvlRatio,
-            depthNilCount: _depthNilCount,
+            depthNilCount: depthNilCount,
             sendErrors: videoErrors &+ depthErrors &+ poseErrors
         )
 
@@ -376,16 +405,22 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
 
     /// Called on ARKit's capture thread for each throttled frame. Must be fast.
     private func processFrame(_ frame: CapturedFrame) {
+        os_unfair_lock_lock(&_stateLock)
         _framesCaptured &+= 1
+        let config = _config
+        let needsEncoderInit = config != nil && !_encoderInitialized
+        if needsEncoderInit {
+            _encoderInitialized = true
+        }
+        os_unfair_lock_unlock(&_stateLock)
 
-        guard let config = _config else { return }
+        guard let config else { return }
 
         // Lazily create the encoder session on first frame (we need pixel dimensions).
-        if _config != nil, !_encoderInitialized {
+        if needsEncoderInit {
             let width = CVPixelBufferGetWidth(frame.colorPixelBuffer)
             let height = CVPixelBufferGetHeight(frame.colorPixelBuffer)
             encoder.start(width: width, height: height, bitrate: config.bitrate, fps: config.fps)
-            _encoderInitialized = true
         }
 
         // --- Video channel: submit to H264 encoder ---
@@ -403,15 +438,19 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
                     depthPixelBuffer: depthBuffer,
                     confidencePixelBuffer: confidenceBuffer
                 )
+                os_unfair_lock_lock(&_stateLock)
                 _rawDepthBytes &+= UInt64(result.rawDepthBytes)
                 _compressedDepthBytes &+= UInt64(result.compressedDepthBytes)
+                os_unfair_lock_unlock(&_stateLock)
                 for packet in result.packets {
                     depthStreamer.send(packet)
                 }
             } else {
                 // Depth was requested but ARKit returned nil this frame (e.g. degraded
                 // tracking) — count it rather than reusing a stale buffer.
+                os_unfair_lock_lock(&_stateLock)
                 _depthNilCount &+= 1
+                os_unfair_lock_unlock(&_stateLock)
             }
         }
 
@@ -432,7 +471,9 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     /// Extracts NAL units, packetizes them into RFC 6184 RTP packets,
     /// and sends each packet via the video UDP streamer.
     private func handleEncodedFrame(_ encoded: EncodedFrame) {
+        os_unfair_lock_lock(&_stateLock)
         _framesEncoded &+= 1
+        os_unfair_lock_unlock(&_stateLock)
 
         let rtpPackets = packetizer.packetize(encoded)
         for rtpPacket in rtpPackets {
@@ -444,6 +485,8 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     // MARK: - Encoder initialization tracking
 
     /// Whether the encoder session has been created (lazy init on first frame).
+    /// Guarded by `_stateLock` — written on the main thread in `start()`, read/written
+    /// on the ARKit capture thread in `processFrame`.
     private var _encoderInitialized: Bool = false
 
     // MARK: - Streamer lifecycle
