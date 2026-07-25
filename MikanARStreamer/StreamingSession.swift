@@ -297,7 +297,7 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     /// `onCaptured` is called on the main thread with the result.
     public func captureNextDepthFrameAsTestVector(description: String, onCaptured: @escaping (Result<String, Error>) -> Void) {
         os_unfair_lock_lock(&_stateLock)
-        _pendingTestVectorCapture= (description, onCaptured)
+        _pendingTestVectorCapture = (description, onCaptured)
         os_unfair_lock_unlock(&_stateLock)
     }
 
@@ -451,13 +451,13 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
                 // Fulfill a pending test-vector capture request (ticket A9 follow-up),
                 // if any, using this frame's real depth data.
                 os_unfair_lock_lock(&_stateLock)
-                let pendingCapture= _pendingTestVectorCapture
-                _pendingTestVectorCapture= nil
+                let pendingCapture = _pendingTestVectorCapture
+                _pendingTestVectorCapture = nil
                 os_unfair_lock_unlock(&_stateLock)
                 if let pendingCapture {
                     do {
                         try RVLTestVectorExporter.capture(description: pendingCapture.description, depthPixelBuffer: depthBuffer)
-                        let path= RVLTestVectorExporter.exportedFilePath
+                        let path = RVLTestVectorExporter.exportedFilePath
                         DispatchQueue.main.async { pendingCapture.onCaptured(.success(path)) }
                     } catch {
                         DispatchQueue.main.async { pendingCapture.onCaptured(.failure(error)) }
