@@ -182,6 +182,10 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     private var _frameProcessingBusy: Bool = false
     /// Cumulative count of frames dropped because processing was still busy. Guarded by `_stateLock`.
     private var _framesDropped: UInt64 = 0
+    /// One-shot guard so we log the native matte resolution only once per session
+    /// (diagnostic: confirms the true resolution of ARKit's segmentation buffer).
+    /// Guarded by `_stateLock`.
+    private var _matteDimsLogged: Bool = false
 
     // MARK: - Rolling-stats sampling (owned by _statusQueue via the timer)
 
@@ -260,6 +264,7 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         _depthNilCount = 0
         _frameProcessingBusy = false
         _framesDropped = 0
+        _matteDimsLogged = false
         // The encoder session is torn down on stop(); force it to be recreated on the
         // first frame of this session so that stop()/start() can be cycled repeatedly.
         _encoderInitialized = false
@@ -570,6 +575,21 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         // no longer piggybacked on the depth payload. No-op when the device provided no
         // segmentation buffer this frame (e.g. .personSegmentation unsupported/unavailable).
         if config.matteEnabled, let matteBuffer = frame.segmentationPixelBuffer {
+            // One-shot diagnostic: log the segmentation buffer's TRUE native resolution.
+            // ARKit's `.personSegmentation` stencil is often only 256x192 (the depth grid),
+            // so "native" may already be low-res — which looks pixelated once upscaled on
+            // the client. This line confirms the actual source resolution per device.
+            os_unfair_lock_lock(&_stateLock)
+            let shouldLogMatteDims = !_matteDimsLogged
+            if shouldLogMatteDims { _matteDimsLogged = true }
+            os_unfair_lock_unlock(&_stateLock)
+            if shouldLogMatteDims {
+                let mw = CVPixelBufferGetWidth(matteBuffer)
+                let mh = CVPixelBufferGetHeight(matteBuffer)
+                let dw = frame.depthPixelBuffer.map { CVPixelBufferGetWidth($0) } ?? 0
+                let dh = frame.depthPixelBuffer.map { CVPixelBufferGetHeight($0) } ?? 0
+                print("[StreamingSession] Native matte resolution: \(mw)x\(mh) (depth grid: \(dw)x\(dh))")
+            }
             let mattePackets = MattePacketFramer.buildMattePackets(
                 frameSeq: frame.frameSeq,
                 timestampUs: frame.captureTimestampUs,
