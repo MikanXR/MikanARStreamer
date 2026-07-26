@@ -262,10 +262,11 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         // (Re)create the UDP streamers for this session's configured endpoint.
         recreateStreamers(host: config.host, basePort: config.basePort)
 
-        // Apply capture settings.
+        // Apply capture settings. Depth/matte flags are set synchronously (not via the
+        // async property setters) so start()'s initial AR configuration actually includes
+        // them - otherwise the matte, which defaults off, is silently never requested.
         captureController.targetFPS = Double(config.fps)
-        captureController.enableDepth = config.depthEnabled
-        captureController.enableMatte = config.matteEnabled
+        captureController.setCaptureFlags(enableDepth: config.depthEnabled, enableMatte: config.matteEnabled)
 
         // Create the H.264 encoder session. We don't know the pixel dimensions yet
         // (they come from the first AR frame), so we lazily create it on first frame.

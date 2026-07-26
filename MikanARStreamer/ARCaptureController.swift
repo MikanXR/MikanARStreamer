@@ -133,6 +133,20 @@ final class ARCaptureController: NSObject, ARSessionDelegate, @unchecked Sendabl
         _session.delegate = self
     }
 
+    /// Synchronously set the capture feature flags so that the *initial* configuration
+    /// built by `start()` reflects them. The `enableDepth`/`enableMatte` property setters
+    /// dispatch to main asynchronously, so assigning them immediately before a synchronous
+    /// `start()` on the same thread races: `configuration()` would run first and read the
+    /// stale defaults. That's invisible for depth (defaults on) but silently drops the
+    /// matte (defaults off), so `.personSegmentation` is never requested. Call this before
+    /// `start()`; the async property setters remain for live toggling once frames flow.
+    func setCaptureFlags(enableDepth: Bool, enableMatte: Bool) {
+        os_unfair_lock_lock(&stateLock)
+        _enableDepth = enableDepth
+        _enableMatte = enableMatte
+        os_unfair_lock_unlock(&stateLock)
+    }
+
     /// Start the AR session. Call once, typically from the view lifecycle.
     func start() {
         updateFrameSemantics()
