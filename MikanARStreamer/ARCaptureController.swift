@@ -16,6 +16,9 @@ struct CapturedFrame {
     let depthPixelBuffer: CVPixelBuffer?
     /// Scene depth confidence pixel buffer (nil when sceneDepth is disabled or unavailable).
     let confidencePixelBuffer: CVPixelBuffer?
+    /// Person-segmentation matte pixel buffer (nil when personSegmentation is disabled or
+    /// unavailable on this frame). Native resolution is device-dependent and larger than depth.
+    let segmentationPixelBuffer: CVPixelBuffer?
     /// World-to-camera transform (camera pose in world space).
     let transform: simd_float4x4
     /// Color camera intrinsics matrix.
@@ -90,6 +93,22 @@ final class ARCaptureController: NSObject, ARSessionDelegate, @unchecked Sendabl
         }
     }
 
+    /// When true, requests `.personSegmentation` in the AR configuration so that
+    /// `frame.segmentationBuffer` (the person-segmentation matte) is populated.
+    /// Independent of ``enableDepth`` — both can be enabled at once.
+    var enableMatte: Bool {
+        get { _enableMatte }
+        set {
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                os_unfair_lock_lock(&self.stateLock)
+                self._enableMatte = newValue
+                os_unfair_lock_unlock(&self.stateLock)
+                self.updateFrameSemantics()
+            }
+        }
+    }
+
     /// Current camera tracking state (for downstream diagnostics).
     var trackingState: ARCamera.TrackingState {
         _session.currentFrame?.camera.trackingState ?? .notAvailable
@@ -101,6 +120,7 @@ final class ARCaptureController: NSObject, ARSessionDelegate, @unchecked Sendabl
     private var _targetFPS: Double = 30
     private var emitInterval: Double = 1.0 / 30
     private var _enableDepth: Bool = true
+    private var _enableMatte: Bool = false
     private var stateLock = os_unfair_lock()
 
     private var lastEmitTime: CFAbsoluteTime = 0
@@ -138,9 +158,11 @@ final class ARCaptureController: NSObject, ARSessionDelegate, @unchecked Sendabl
         let elapsed = now - lastEmitTime
 
         var enableDepth: Bool
+        var enableMatte: Bool
         var interval: Double
         os_unfair_lock_lock(&stateLock)
         enableDepth = _enableDepth
+        enableMatte = _enableMatte
         interval = emitInterval
         os_unfair_lock_unlock(&stateLock)
 
@@ -166,12 +188,21 @@ final class ARCaptureController: NSObject, ARSessionDelegate, @unchecked Sendabl
             confidence = nil
         }
 
+        // --- Person-segmentation matte (nil when disabled or not available this frame) ---
+        let segmentation: CVPixelBuffer?
+        if enableMatte {
+            segmentation = frame.segmentationBuffer
+        } else {
+            segmentation = nil
+        }
+
         let captured = CapturedFrame(
             frameSeq: seq,
             captureTimestampUs: timestampUs,
             colorPixelBuffer: frame.capturedImage,
             depthPixelBuffer: depth,
             confidencePixelBuffer: confidence,
+            segmentationPixelBuffer: segmentation,
             transform: frame.camera.transform,
             intrinsics: frame.camera.intrinsics,
             imageResolution: frame.camera.imageResolution
@@ -186,8 +217,14 @@ final class ARCaptureController: NSObject, ARSessionDelegate, @unchecked Sendabl
         let config = ARWorldTrackingConfiguration()
         os_unfair_lock_lock(&stateLock)
         let depthEnabled = _enableDepth
+        let matteEnabled = _enableMatte
         os_unfair_lock_unlock(&stateLock)
-        config.frameSemantics = depthEnabled ? .sceneDepth : []
+        // .sceneDepth and .personSegmentation are independent semantics; either or both
+        // may be requested. Build the set from whichever features are enabled.
+        var frameSemantics: ARConfiguration.FrameSemantics = []
+        if depthEnabled { frameSemantics.insert(.sceneDepth) }
+        if matteEnabled { frameSemantics.insert(.personSegmentation) }
+        config.frameSemantics = frameSemantics
         return config
     }
 

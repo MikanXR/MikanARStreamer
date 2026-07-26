@@ -23,6 +23,11 @@ public struct StreamingConfig: Sendable {
     /// trivial all-high-confidence placeholder plane (the wire format always includes
     /// a confidence section), matching ``DepthPacketFramer``'s `nil`-confidence convention.
     public var sendConfidence: Bool
+    /// Whether to capture and append the person-segmentation matte (a 0/1 stencil) to depth
+    /// packets. The matte gates depth upsampling at person silhouettes downstream (MikanXR).
+    /// Ignored when ``depthEnabled`` is `false`, and silently a no-op when the device doesn't
+    /// support `.personSegmentation` (ARKit returns no segmentation buffer).
+    public var matteEnabled: Bool
 
     public init(
         host: String = "127.0.0.1",
@@ -30,7 +35,8 @@ public struct StreamingConfig: Sendable {
         bitrate: Int = 6_000_000,
         fps: Int = 30,
         depthEnabled: Bool = true,
-        sendConfidence: Bool = true
+        sendConfidence: Bool = true,
+        matteEnabled: Bool = false
     ) {
         self.host = host
         self.basePort = basePort
@@ -38,6 +44,7 @@ public struct StreamingConfig: Sendable {
         self.fps = fps
         self.depthEnabled = depthEnabled
         self.sendConfidence = sendConfidence
+        self.matteEnabled = matteEnabled
     }
 }
 
@@ -240,6 +247,7 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         // Apply capture settings.
         captureController.targetFPS = Double(config.fps)
         captureController.enableDepth = config.depthEnabled
+        captureController.enableMatte = config.matteEnabled
 
         // Create the H.264 encoder session. We don't know the pixel dimensions yet
         // (they come from the first AR frame), so we lazily create it on first frame.
@@ -467,11 +475,14 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
                 // Pass nil when confidence streaming is off — DepthPacketFramer substitutes
                 // an all-high-confidence placeholder rather than the captured plane.
                 let confidenceBuffer = config.sendConfidence ? frame.confidencePixelBuffer : nil
+                // Pass the matte only when enabled — DepthPacketFramer writes matteLen=0 for nil.
+                let matteBuffer = config.matteEnabled ? frame.segmentationPixelBuffer : nil
                 let result = DepthPacketFramer.buildDepthPacketsWithStats(
                     frameSeq: frame.frameSeq,
                     timestampUs: frame.captureTimestampUs,
                     depthPixelBuffer: depthBuffer,
-                    confidencePixelBuffer: confidenceBuffer
+                    confidencePixelBuffer: confidenceBuffer,
+                    mattePixelBuffer: matteBuffer
                 )
                 os_unfair_lock_lock(&_stateLock)
                 _rawDepthBytes &+= UInt64(result.rawDepthBytes)

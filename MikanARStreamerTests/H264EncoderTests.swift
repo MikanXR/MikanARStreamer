@@ -103,6 +103,7 @@ final class H264EncoderTests: XCTestCase, @unchecked Sendable {
             colorPixelBuffer: pixelBuffer,
             depthPixelBuffer: nil,
             confidencePixelBuffer: nil,
+            segmentationPixelBuffer: nil,
             transform: simd_float4x4(1),
             intrinsics: simd_float3x3(1),
             imageResolution: CGSize(width: 640, height: 480)
@@ -130,6 +131,7 @@ final class H264EncoderTests: XCTestCase, @unchecked Sendable {
             colorPixelBuffer: pixelBuffer,
             depthPixelBuffer: nil,
             confidencePixelBuffer: nil,
+            segmentationPixelBuffer: nil,
             transform: simd_float4x4(1),
             intrinsics: simd_float3x3(1),
             imageResolution: CGSize(width: 640, height: 480)
@@ -169,6 +171,7 @@ final class H264EncoderTests: XCTestCase, @unchecked Sendable {
             colorPixelBuffer: pixelBuffer,
             depthPixelBuffer: nil,
             confidencePixelBuffer: nil,
+            segmentationPixelBuffer: nil,
             transform: simd_float4x4(1),
             intrinsics: simd_float3x3(1),
             imageResolution: CGSize(width: 640, height: 480)
@@ -207,6 +210,7 @@ final class H264EncoderTests: XCTestCase, @unchecked Sendable {
                 colorPixelBuffer: pixelBuffer,
                 depthPixelBuffer: nil,
                 confidencePixelBuffer: nil,
+                segmentationPixelBuffer: nil,
                 transform: simd_float4x4(1),
                 intrinsics: simd_float3x3(1),
                 imageResolution: CGSize(width: 640, height: 480)
@@ -250,6 +254,7 @@ final class H264EncoderTests: XCTestCase, @unchecked Sendable {
                 colorPixelBuffer: pixelBuffer,
                 depthPixelBuffer: nil,
                 confidencePixelBuffer: nil,
+                segmentationPixelBuffer: nil,
                 transform: simd_float4x4(1),
                 intrinsics: simd_float3x3(1),
                 imageResolution: CGSize(width: 640, height: 480)
@@ -290,6 +295,7 @@ final class H264EncoderTests: XCTestCase, @unchecked Sendable {
             colorPixelBuffer: pixelBuffer,
             depthPixelBuffer: nil,
             confidencePixelBuffer: nil,
+            segmentationPixelBuffer: nil,
             transform: simd_float4x4(1),
             intrinsics: simd_float3x3(1),
             imageResolution: CGSize(width: 1280, height: 720)
@@ -325,6 +331,7 @@ final class H264EncoderTests: XCTestCase, @unchecked Sendable {
             colorPixelBuffer: pixelBuffer,
             depthPixelBuffer: nil,
             confidencePixelBuffer: nil,
+            segmentationPixelBuffer: nil,
             transform: simd_float4x4(1),
             intrinsics: simd_float3x3(1),
             imageResolution: CGSize(width: 640, height: 480)

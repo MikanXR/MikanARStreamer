@@ -19,6 +19,7 @@ struct SettingsView: View {
     @AppStorage(SettingsKey.fps) private var fps: TargetFPS = SettingsDefault.fps
     @AppStorage(SettingsKey.depthEnabled) private var depthEnabled: Bool = SettingsDefault.depthEnabled
     @AppStorage(SettingsKey.sendConfidence) private var sendConfidence: Bool = SettingsDefault.sendConfidence
+    @AppStorage(SettingsKey.matteEnabled) private var matteEnabled: Bool = SettingsDefault.matteEnabled
 
     /// Presents the "camera access needed" alert when permission is denied.
     @State private var showPermissionAlert = false
@@ -120,6 +121,9 @@ struct SettingsView: View {
         Section("Depth") {
             Toggle("Stream Depth", isOn: $depthEnabled)
             Toggle("Send Confidence Map", isOn: $sendConfidence)
+                .disabled(!depthEnabled)
+                .foregroundStyle(depthEnabled ? .primary : .secondary)
+            Toggle("Person Matte", isOn: $matteEnabled)
                 .disabled(!depthEnabled)
                 .foregroundStyle(depthEnabled ? .primary : .secondary)
         }
@@ -228,7 +232,8 @@ struct SettingsView: View {
             bitrate: bitrate,
             fps: fps,
             depthEnabled: depthEnabled,
-            sendConfidence: sendConfidence
+            sendConfidence: sendConfidence,
+            matteEnabled: matteEnabled
         )
         session.start(config: settings.streamingConfig)
     }

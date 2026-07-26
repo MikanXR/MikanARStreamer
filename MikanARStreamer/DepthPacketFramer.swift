@@ -4,7 +4,7 @@ import VideoToolbox
 // MARK: - Wire protocol constants
 
 private let DepthPacketMagic: UInt16 = 0xAD01
-private let DepthPacketVersion: UInt8 = 1
+private let DepthPacketVersion: UInt8 = 2
 private let DepthPacketType: UInt8 = 1  // DEPTH
 private let FragmentHeaderSize = 20      // bytes
 private let MaxPayloadPerFragment = 1200 // bytes
@@ -29,18 +29,25 @@ public struct DepthPacketFramer {
     ///     confidence) so that downstream consumers treat the entire depth map as
     ///     trustworthy — this is the convention when the device provides depth but
     ///     no per-pixel confidence estimate.
+    ///   - mattePixelBuffer: Person-segmentation matte (`kCVPixelFormatType_OneComponent8`,
+    ///     device-dependent native resolution). When non-`nil`, it is nearest-neighbor
+    ///     resampled to the depth grid, normalized to a 0/1 stencil, RLE-compressed, and
+    ///     appended as the v2 matte section. When `nil`, the matte section is written with
+    ///     `matteLen = 0` and no bytes.
     /// - Returns: Array of `Data`, each ready to be sent as one UDP datagram.
     public static func buildDepthPackets(
         frameSeq: UInt32,
         timestampUs: UInt64,
         depthPixelBuffer: CVPixelBuffer,
-        confidencePixelBuffer: CVPixelBuffer?
+        confidencePixelBuffer: CVPixelBuffer?,
+        mattePixelBuffer: CVPixelBuffer? = nil
     ) -> [Data] {
         buildDepthPacketsWithStats(
             frameSeq: frameSeq,
             timestampUs: timestampUs,
             depthPixelBuffer: depthPixelBuffer,
-            confidencePixelBuffer: confidencePixelBuffer
+            confidencePixelBuffer: confidencePixelBuffer,
+            mattePixelBuffer: mattePixelBuffer
         ).packets
     }
 
@@ -60,7 +67,8 @@ public struct DepthPacketFramer {
         frameSeq: UInt32,
         timestampUs: UInt64,
         depthPixelBuffer: CVPixelBuffer,
-        confidencePixelBuffer: CVPixelBuffer?
+        confidencePixelBuffer: CVPixelBuffer?,
+        mattePixelBuffer: CVPixelBuffer? = nil
     ) -> DepthPacketResult {
 
         let width = CVPixelBufferGetWidth(depthPixelBuffer)
@@ -76,8 +84,15 @@ public struct DepthPacketFramer {
         let rvlBytes = rvlEncode(depthMM)
         let confBytes = packConfidenceRLE(confidence)
 
-        // 4. Build payload: [UInt32 rvlLen BE][rvlBytes][UInt32 confLen BE][confBytes].
-        let payload = buildPayload(rvlBytes: rvlBytes, confBytes: confBytes)
+        // 3b. Person-segmentation matte (v2): resample to the depth grid, normalize to a
+        // 0/1 stencil, and RLE-compress with the same codec as confidence. Empty when absent.
+        let matteBytes = mattePixelBuffer != nil
+            ? packConfidenceRLE(convertMatteBufferToBytes(mattePixelBuffer, width: width, height: height))
+            : []
+
+        // 4. Build payload:
+        // [UInt32 rvlLen BE][rvlBytes][UInt32 confLen BE][confBytes][UInt32 matteLen BE][matteBytes].
+        let payload = buildPayload(rvlBytes: rvlBytes, confBytes: confBytes, matteBytes: matteBytes)
 
         // 5. Fragment into UDP datagrams with 20-byte headers.
         let packets = fragmentPayload(payload, frameSeq: frameSeq, timestampUs: timestampUs)
@@ -196,12 +211,64 @@ public struct DepthPacketFramer {
         return result
     }
 
+    // MARK: - Matte (person segmentation) conversion
+
+    /// Convert a `kCVPixelFormatType_OneComponent8` person-segmentation matte pixel
+    /// buffer to a flat `[UInt8]` array of `width × height` samples normalized to a
+    /// 0/1 stencil (`0` = not-person, `1` = person).
+    ///
+    /// ARKit's segmentation buffer is NOT the depth resolution — it is larger and
+    /// device-dependent — so each output sample is drawn from the nearest input pixel
+    /// via integer scaling (nearest-neighbor downsample). ARKit encodes
+    /// `ARSegmentationClass.person` as a nonzero raw value (255 or 1 depending on the
+    /// device), so we normalize with "nonzero -> 1" for robustness.
+    ///
+    /// Returns `[]` when `buffer` is `nil`.
+    private static func convertMatteBufferToBytes(_ buffer: CVPixelBuffer?, width: Int, height: Int) -> [UInt8] {
+        guard let buffer else { return [] }
+
+        let srcWidth = CVPixelBufferGetWidth(buffer)
+        let srcHeight = CVPixelBufferGetHeight(buffer)
+        let pixelCount = width * height
+
+        CVPixelBufferLockBaseAddress(buffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+
+        guard srcWidth > 0, srcHeight > 0, let baseAddress = CVPixelBufferGetBaseAddress(buffer) else {
+            return [UInt8](repeating: 0, count: pixelCount)
+        }
+
+        let bytesPerRow = CVPixelBufferGetBytesPerRow(buffer)
+
+        var result = [UInt8](repeating: 0, count: pixelCount)
+
+        for row in 0..<height {
+            // Map output row -> nearest input row via integer scaling.
+            let srcRow = height > 0 ? (row * srcHeight) / height : 0
+            let rowPointer = baseAddress.advanced(by: srcRow * bytesPerRow)
+            let bytes = rowPointer.bindMemory(to: UInt8.self, capacity: srcWidth)
+
+            for col in 0..<width {
+                // Map output col -> nearest input col via integer scaling.
+                let srcCol = width > 0 ? (col * srcWidth) / width : 0
+                // Normalize: nonzero -> 1 (person), zero -> 0 (not-person).
+                result[row * width + col] = bytes[srcCol] == 0 ? 0 : 1
+            }
+        }
+
+        return result
+    }
+
     // MARK: - Payload assembly
 
-    /// Build the reassembled payload: `[UInt32 rvlLen BE][rvlBytes][UInt32 confLen BE][confBytes]`.
-    public static func buildPayload(rvlBytes: [UInt8], confBytes: [UInt8]) -> [UInt8] {
+    /// Build the reassembled v2 payload:
+    /// `[UInt32 rvlLen BE][rvlBytes][UInt32 confLen BE][confBytes][UInt32 matteLen BE][matteBytes]`.
+    ///
+    /// The matte section is ALWAYS present in v2: when `matteBytes` is empty, `matteLen == 0`
+    /// is still written (4 bytes) with no trailing matte bytes.
+    public static func buildPayload(rvlBytes: [UInt8], confBytes: [UInt8], matteBytes: [UInt8] = []) -> [UInt8] {
         var payload: [UInt8] = []
-        payload.reserveCapacity(4 + rvlBytes.count + 4 + confBytes.count)
+        payload.reserveCapacity(4 + rvlBytes.count + 4 + confBytes.count + 4 + matteBytes.count)
 
         // RVL length (big-endian UInt32)
         let rvlLen = UInt32(rvlBytes.count).bigEndian
@@ -213,7 +280,21 @@ public struct DepthPacketFramer {
         payload.append(contentsOf: withUnsafeBytes(of: confLen) { Array($0) })
         payload.append(contentsOf: confBytes)
 
+        // Matte length (big-endian UInt32) — always written, 0 when the matte is absent.
+        let matteLen = UInt32(matteBytes.count).bigEndian
+        payload.append(contentsOf: withUnsafeBytes(of: matteLen) { Array($0) })
+        payload.append(contentsOf: matteBytes)
+
         return payload
+    }
+
+    /// Normalize a raw matte sample array to a 0/1 stencil (`0` -> `0`, any nonzero -> `1`).
+    ///
+    /// A pure helper exposed for unit testing the normalization convention without a
+    /// `CVPixelBuffer` — the CVPixelBuffer path (`convertMatteBufferToBytes`) applies the
+    /// same rule inline while resampling.
+    public static func normalizeMatte(_ raw: [UInt8]) -> [UInt8] {
+        raw.map { $0 == 0 ? 0 : 1 }
     }
 
     // MARK: - Fragmentation

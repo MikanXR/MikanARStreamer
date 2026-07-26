@@ -51,6 +51,7 @@ enum SettingsKey {
     static let fps = "settings.fps"
     static let depthEnabled = "settings.depthEnabled"
     static let sendConfidence = "settings.sendConfidence"
+    static let matteEnabled = "settings.matteEnabled"
 }
 
 // MARK: - Defaults
@@ -63,6 +64,7 @@ enum SettingsDefault {
     static let fps = TargetFPS.fps30
     static let depthEnabled = true
     static let sendConfidence = true
+    static let matteEnabled = false
 }
 
 // MARK: - Settings snapshot → StreamingConfig
@@ -76,6 +78,7 @@ struct AppSettings: Sendable {
     var fps: TargetFPS
     var depthEnabled: Bool
     var sendConfidence: Bool
+    var matteEnabled: Bool
 
     /// Convert into the network-layer configuration consumed by ``StreamingSession``.
     /// `basePort` is clamped into the valid UDP range (leaving room for `+1`/`+2`).
@@ -87,7 +90,9 @@ struct AppSettings: Sendable {
             fps: fps.rawValue,
             depthEnabled: depthEnabled,
             // Confidence only meaningful when depth is being streamed at all.
-            sendConfidence: depthEnabled && sendConfidence
+            sendConfidence: depthEnabled && sendConfidence,
+            // Matte only meaningful when depth is being streamed at all.
+            matteEnabled: depthEnabled && matteEnabled
         )
     }
 

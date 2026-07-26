@@ -33,7 +33,7 @@ final class DepthPacketFramerTests: XCTestCase {
             frameSeq: 42, timestampUs: 1_000_000, fragIndex: 3, fragCount: 7)
         let p = parseHeader(header)
         XCTAssertEqual(p.magic, 0xAD01)
-        XCTAssertEqual(p.version, 1)
+        XCTAssertEqual(p.version, 2)
         XCTAssertEqual(p.type, 1)
         XCTAssertEqual(p.frameSeq, 42)
         XCTAssertEqual(p.timestampUs, 1_000_000)
@@ -44,15 +44,58 @@ final class DepthPacketFramerTests: XCTestCase {
     func testPayloadStructure() {
         let rvlBytes: [UInt8] = [1, 2, 3]
         let confBytes: [UInt8] = [2, 3]
+        // Default (empty) matte still writes a 4-byte matteLen == 0 tail in v2.
         let payload = DepthPacketFramer.buildPayload(rvlBytes: rvlBytes, confBytes: confBytes)
-        XCTAssertEqual(payload.count, 13)
+        // 4 (rvlLen) + 3 (rvl) + 4 (confLen) + 2 (conf) + 4 (matteLen=0) = 17.
+        XCTAssertEqual(payload.count, 17)
         let rvlLen = payload.loadBE(offset: 0) as UInt32
         XCTAssertEqual(rvlLen, 3)
         XCTAssertEqual(Array(payload[4..<7]), [1, 2, 3])
         let confOffset = 7
         let confLen = payload.loadBE(offset: confOffset) as UInt32
         XCTAssertEqual(confLen, 2)
-        XCTAssertEqual(Array(payload[11...]), [2, 3])
+        XCTAssertEqual(Array(payload[11..<13]), [2, 3])
+        // Matte section: matteLen == 0, no trailing bytes.
+        let matteOffset = 13
+        let matteLen = payload.loadBE(offset: matteOffset) as UInt32
+        XCTAssertEqual(matteLen, 0)
+        XCTAssertEqual(matteOffset + 4, payload.count)
+    }
+
+    func testPayloadStructure_withMatte() {
+        let rvlBytes: [UInt8] = [1, 2, 3]
+        let confBytes: [UInt8] = [2, 3]
+        let matteBytes: [UInt8] = [1, 5, 0, 7]  // e.g. RLE pairs (value, runLength)
+        let payload = DepthPacketFramer.buildPayload(rvlBytes: rvlBytes, confBytes: confBytes, matteBytes: matteBytes)
+        // 4 + 3 + 4 + 2 + 4 + 4 = 21.
+        XCTAssertEqual(payload.count, 21)
+        let rvlLen = payload.loadBE(offset: 0) as UInt32
+        XCTAssertEqual(rvlLen, 3)
+        let confOffset = 4 + Int(rvlLen)
+        let confLen = payload.loadBE(offset: confOffset) as UInt32
+        XCTAssertEqual(confLen, 2)
+        let matteOffset = confOffset + 4 + Int(confLen)
+        let matteLen = payload.loadBE(offset: matteOffset) as UInt32
+        XCTAssertEqual(matteLen, 4)
+        XCTAssertEqual(Array(payload[(matteOffset + 4)...]), matteBytes)
+    }
+
+    func testPayloadStructure_emptyMatteWritesZeroLength() {
+        let rvlBytes: [UInt8] = [9, 8]
+        let confBytes: [UInt8] = [2, 1]
+        // Explicitly empty matte — must still emit matteLen == 0 and no trailing bytes.
+        let payload = DepthPacketFramer.buildPayload(rvlBytes: rvlBytes, confBytes: confBytes, matteBytes: [])
+        let matteOffset = 4 + rvlBytes.count + 4 + confBytes.count
+        let matteLen = payload.loadBE(offset: matteOffset) as UInt32
+        XCTAssertEqual(matteLen, 0)
+        // matteLen field is the final 4 bytes; nothing follows.
+        XCTAssertEqual(matteOffset + 4, payload.count)
+    }
+
+    func testNormalizeMatte_mapsNonzeroToOne() {
+        let raw: [UInt8] = [0, 1, 2, 255, 0, 128]
+        let normalized = DepthPacketFramer.normalizeMatte(raw)
+        XCTAssertEqual(normalized, [0, 1, 1, 1, 0, 1])
     }
 
     func testFragmentation_singleFragment() {
@@ -113,7 +156,13 @@ final class DepthPacketFramerTests: XCTestCase {
         let confOffset = 4 + Int(rvlLen)
         let confLen = reassembled.loadBE(offset: confOffset) as UInt32
         XCTAssertEqual(confLen, UInt32(confBytes.count))
-        XCTAssertEqual(Array(reassembled[(confOffset + 4)...]), confBytes)
+        // v2: the confidence section is now bounded by confLen (a matte section follows).
+        XCTAssertEqual(Array(reassembled[(confOffset + 4)..<(confOffset + 4 + Int(confLen))]), confBytes)
+        // Default (no matte) => trailing matteLen == 0 and no matte bytes.
+        let matteOffset = confOffset + 4 + Int(confLen)
+        let matteLen = reassembled.loadBE(offset: matteOffset) as UInt32
+        XCTAssertEqual(matteLen, 0)
+        XCTAssertEqual(matteOffset + 4, reassembled.count)
         let decodedDepth = rvlDecode(Array(reassembled[4..<(4 + Int(rvlLen))]), expectedCount: pixelCount)
         XCTAssertEqual(decodedDepth, depthMM)
         let decodedConf = unpackConfidenceRLE(Array(reassembled[(confOffset + 4)..<(confOffset + 4 + Int(confLen))]))
