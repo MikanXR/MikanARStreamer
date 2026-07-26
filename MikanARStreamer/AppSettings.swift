@@ -81,11 +81,11 @@ struct AppSettings: Sendable {
     var matteEnabled: Bool
 
     /// Convert into the network-layer configuration consumed by ``StreamingSession``.
-    /// `basePort` is clamped into the valid UDP range (leaving room for `+1`/`+2`).
+    /// `basePort` is clamped into the valid UDP range (leaving room for `+1`/`+2`/`+3`).
     var streamingConfig: StreamingConfig {
         StreamingConfig(
             host: host.trimmingCharacters(in: .whitespacesAndNewlines),
-            basePort: UInt16(clamping: min(max(basePort, 1024), 65533)),
+            basePort: UInt16(clamping: min(max(basePort, 1024), 65532)),
             bitrate: bitrate.bitsPerSecond,
             fps: fps.rawValue,
             depthEnabled: depthEnabled,

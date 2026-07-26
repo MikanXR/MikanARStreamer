@@ -10,7 +10,8 @@ import os
 public struct StreamingConfig: Sendable {
     /// Target host IP address or hostname.
     public var host: String
-    /// Base UDP port. Video → `basePort`, Depth → `basePort + 1`, Pose → `basePort + 2`.
+    /// Base UDP port. Video → `basePort`, Depth → `basePort + 1`, Pose → `basePort + 2`,
+    /// Matte → `basePort + 3`.
     public var basePort: UInt16
     /// Target video bitrate in bits-per-second.
     public var bitrate: Int
@@ -23,10 +24,13 @@ public struct StreamingConfig: Sendable {
     /// trivial all-high-confidence placeholder plane (the wire format always includes
     /// a confidence section), matching ``DepthPacketFramer``'s `nil`-confidence convention.
     public var sendConfidence: Bool
-    /// Whether to capture and append the person-segmentation matte (a 0/1 stencil) to depth
-    /// packets. The matte gates depth upsampling at person silhouettes downstream (MikanXR).
-    /// Ignored when ``depthEnabled`` is `false`, and silently a no-op when the device doesn't
-    /// support `.personSegmentation` (ARKit returns no segmentation buffer).
+    /// Whether to capture and stream the person-segmentation matte (a 0/1 stencil) at its
+    /// native resolution on the dedicated matte channel (`basePort + 3`). The matte gates
+    /// depth upsampling at person silhouettes downstream (MikanXR). Silently a no-op when the
+    /// device doesn't support `.personSegmentation` (ARKit returns no segmentation buffer).
+    ///
+    /// Note: unlike depth/confidence, the matte no longer rides on the depth payload — it has
+    /// its own UDP channel, so it is NOT gated by ``depthEnabled``.
     public var matteEnabled: Bool
 
     public init(
@@ -50,7 +54,7 @@ public struct StreamingConfig: Sendable {
 
 // MARK: - Session status
 
-/// Aggregate connection status derived from the three underlying streamers.
+/// Aggregate connection status derived from the four underlying streamers.
 public enum SessionConnectionStatus: Sendable, Equatable {
     case connecting
     case ready
@@ -85,6 +89,7 @@ public struct SessionStats: Sendable {
     public var video: StreamerStats
     public var depth: StreamerStats
     public var pose: StreamerStats
+    public var matte: StreamerStats
     public var framesCaptured: UInt64
     public var framesEncoded: UInt64
     /// Measured emission rate over the last sampling interval (frames/sec).
@@ -98,7 +103,7 @@ public struct SessionStats: Sendable {
     /// Cumulative count of frames dropped because per-frame processing couldn't keep
     /// up (drop-if-busy backpressure). Expected to stay at/near 0 in healthy operation.
     public var framesDropped: UInt64
-    /// Cumulative count of failed UDP sends across all three channels.
+    /// Cumulative count of failed UDP sends across all four channels.
     public var sendErrors: UInt64
 }
 
@@ -106,8 +111,8 @@ public struct SessionStats: Sendable {
 
 /// Orchestrates a full streaming session: capture → encode → packetize → send.
 ///
-/// Owns one ``ARCaptureController``, one ``H264Encoder``, three ``UDPStreamer``
-/// instances, and wires them together. Depth and pose packets are sent immediately
+/// Owns one ``ARCaptureController``, one ``H264Encoder``, four ``UDPStreamer``
+/// instances, and wires them together. Depth, pose, and matte packets are sent immediately
 /// on the capture thread; video packets are sent asynchronously when the encoder
 /// produces a frame.
 ///
@@ -135,8 +140,9 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     private var videoStreamer: UDPStreamer
     private var depthStreamer: UDPStreamer
     private var poseStreamer: UDPStreamer
+    private var matteStreamer: UDPStreamer
 
-    /// Per-streamer state tracker (indexed by port offset: 0=video, 1=depth, 2=pose).
+    /// Per-streamer state tracker (indexed by port offset: 0=video, 1=depth, 2=pose, 3=matte).
     /// Mutated on _statusQueue only.
     private var streamerStates: [Int: UDPStreamerState] = [:]
 
@@ -213,11 +219,13 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         self.videoStreamer = UDPStreamer(host: host, port: basePort)
         self.depthStreamer = UDPStreamer(host: host, port: basePort &+ 1)
         self.poseStreamer = UDPStreamer(host: host, port: basePort &+ 2)
+        self.matteStreamer = UDPStreamer(host: host, port: basePort &+ 3)
 
         self.stats = SessionStats(
             video: StreamerStats(packetsSent: 0, bytesSent: 0, sendErrors: 0, state: .connecting, port: basePort),
             depth: StreamerStats(packetsSent: 0, bytesSent: 0, sendErrors: 0, state: .connecting, port: basePort &+ 1),
             pose: StreamerStats(packetsSent: 0, bytesSent: 0, sendErrors: 0, state: .connecting, port: basePort &+ 2),
+            matte: StreamerStats(packetsSent: 0, bytesSent: 0, sendErrors: 0, state: .connecting, port: basePort &+ 3),
             framesCaptured: 0,
             framesEncoded: 0,
             measuredFPS: 0,
@@ -257,7 +265,7 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         _encoderInitialized = false
         os_unfair_lock_unlock(&_stateLock)
 
-        streamerStates = [0: .connecting, 1: .connecting, 2: .connecting]
+        streamerStates = [0: .connecting, 1: .connecting, 2: .connecting, 3: .connecting]
 
         // (Re)create the UDP streamers for this session's configured endpoint.
         recreateStreamers(host: config.host, basePort: config.basePort)
@@ -275,10 +283,11 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
             self?.handleEncodedFrame(encoded)
         }
 
-        // Start the three UDP connections.
+        // Start the four UDP connections.
         videoStreamer.start()
         depthStreamer.start()
         poseStreamer.start()
+        matteStreamer.start()
 
         // Wire the frame-captured callback. This runs on ARKit's capture-delegate
         // thread, so it only hands off to `_frameQueue` and returns immediately.
@@ -314,6 +323,7 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         videoStreamer.stop()
         depthStreamer.stop()
         poseStreamer.stop()
+        matteStreamer.stop()
 
         connectionStatus = .stopped
     }
@@ -405,6 +415,7 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         let videoErrors = videoStreamer.sendErrors
         let depthErrors = depthStreamer.sendErrors
         let poseErrors = poseStreamer.sendErrors
+        let matteErrors = matteStreamer.sendErrors
 
         os_unfair_lock_lock(&_stateLock)
         let framesCaptured = _framesCaptured
@@ -435,6 +446,13 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
                 state: poseStreamer.state,
                 port: poseStreamer.port
             ),
+            matte: StreamerStats(
+                packetsSent: matteStreamer.packetsSent,
+                bytesSent: matteStreamer.bytesSent,
+                sendErrors: matteErrors,
+                state: matteStreamer.state,
+                port: matteStreamer.port
+            ),
             framesCaptured: framesCaptured,
             framesEncoded: framesEncoded,
             measuredFPS: measuredFPS,
@@ -442,7 +460,7 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
             rvlCompressionRatio: rvlRatio,
             depthNilCount: depthNilCount,
             framesDropped: framesDropped,
-            sendErrors: videoErrors &+ depthErrors &+ poseErrors
+            sendErrors: videoErrors &+ depthErrors &+ poseErrors &+ matteErrors
         )
 
         DispatchQueue.main.async { [weak self] in
@@ -522,14 +540,14 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
                 // Pass nil when confidence streaming is off — DepthPacketFramer substitutes
                 // an all-high-confidence placeholder rather than the captured plane.
                 let confidenceBuffer = config.sendConfidence ? frame.confidencePixelBuffer : nil
-                // Pass the matte only when enabled — DepthPacketFramer writes matteLen=0 for nil.
-                let matteBuffer = config.matteEnabled ? frame.segmentationPixelBuffer : nil
+                // The matte no longer rides on the depth payload — it is streamed at native
+                // resolution on its own channel (see the matte block below). The depth payload's
+                // matte section therefore stays empty (matteLen == 0).
                 let result = DepthPacketFramer.buildDepthPacketsWithStats(
                     frameSeq: frame.frameSeq,
                     timestampUs: frame.captureTimestampUs,
                     depthPixelBuffer: depthBuffer,
-                    confidencePixelBuffer: confidenceBuffer,
-                    mattePixelBuffer: matteBuffer
+                    confidencePixelBuffer: confidenceBuffer
                 )
                 os_unfair_lock_lock(&_stateLock)
                 _rawDepthBytes &+= UInt64(result.rawDepthBytes)
@@ -544,6 +562,21 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
                 os_unfair_lock_lock(&_stateLock)
                 _depthNilCount &+= 1
                 os_unfair_lock_unlock(&_stateLock)
+            }
+        }
+
+        // --- Matte channel (immediate, own channel at basePort+3, native resolution) ---
+        // Independent of depthEnabled: the matte is streamed on its own UDP channel and is
+        // no longer piggybacked on the depth payload. No-op when the device provided no
+        // segmentation buffer this frame (e.g. .personSegmentation unsupported/unavailable).
+        if config.matteEnabled, let matteBuffer = frame.segmentationPixelBuffer {
+            let mattePackets = MattePacketFramer.buildMattePackets(
+                frameSeq: frame.frameSeq,
+                timestampUs: frame.captureTimestampUs,
+                mattePixelBuffer: matteBuffer
+            )
+            for packet in mattePackets {
+                matteStreamer.send(packet)
             }
         }
 
@@ -584,17 +617,19 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
 
     // MARK: - Streamer lifecycle
 
-    /// Tear down and recreate the three UDP streamers bound to the given endpoint,
+    /// Tear down and recreate the four UDP streamers bound to the given endpoint,
     /// then re-wire their state-change callbacks. Called from ``start(config:)`` so
     /// the config's `host`/`basePort` take effect (streamers can't be re-pointed in place).
     private func recreateStreamers(host: String, basePort: UInt16) {
         videoStreamer.stop()
         depthStreamer.stop()
         poseStreamer.stop()
+        matteStreamer.stop()
 
         videoStreamer = UDPStreamer(host: host, port: basePort)
         depthStreamer = UDPStreamer(host: host, port: basePort &+ 1)
         poseStreamer = UDPStreamer(host: host, port: basePort &+ 2)
+        matteStreamer = UDPStreamer(host: host, port: basePort &+ 3)
 
         setupStreamerCallbacks()
     }
@@ -611,6 +646,9 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         }
         poseStreamer.stateChanged = { [weak self] state in
             self?.onStreamerStateChange(portOffset: 2, state: state)
+        }
+        matteStreamer.stateChanged = { [weak self] state in
+            self?.onStreamerStateChange(portOffset: 3, state: state)
         }
     }
 
@@ -629,7 +667,7 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         }
     }
 
-    /// Recompute aggregate status from the three streamer states. Called on _statusQueue.
+    /// Recompute aggregate status from the four streamer states. Called on _statusQueue.
     private func updateConnectionStatus() {
         let states = streamerStates
 
@@ -643,7 +681,7 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
             return
         }
 
-        if states[0] == .ready, states[1] == .ready, states[2] == .ready {
+        if states[0] == .ready, states[1] == .ready, states[2] == .ready, states[3] == .ready {
             publishStatus(.ready)
             return
         }

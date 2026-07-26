@@ -51,6 +51,7 @@ struct StatsOverlayView: View {
             video: StreamerStats(packetsSent: 1200, bytesSent: 900_000, sendErrors: 0, state: .ready, port: 27015),
             depth: StreamerStats(packetsSent: 300, bytesSent: 120_000, sendErrors: 0, state: .ready, port: 27016),
             pose: StreamerStats(packetsSent: 300, bytesSent: 30_000, sendErrors: 2, state: .ready, port: 27017),
+            matte: StreamerStats(packetsSent: 300, bytesSent: 60_000, sendErrors: 0, state: .ready, port: 27018),
             framesCaptured: 300,
             framesEncoded: 298,
             measuredFPS: 29.7,
