@@ -17,6 +17,7 @@ struct StatsOverlayView: View {
                 : "—")
             row("Frames", "\(stats.framesCaptured) cap / \(stats.framesEncoded) enc")
             row("Depth nil", "\(stats.depthNilCount)")
+            row("Dropped", "\(stats.framesDropped)", warn: stats.framesDropped > 0)
             row("Send errors", "\(stats.sendErrors)", warn: stats.sendErrors > 0)
         }
         .font(.system(.caption, design: .monospaced))
@@ -56,6 +57,7 @@ struct StatsOverlayView: View {
             videoBitrateBps: 5_800_000,
             rvlCompressionRatio: 2.4,
             depthNilCount: 3,
+            framesDropped: 0,
             sendErrors: 2
         )
     )

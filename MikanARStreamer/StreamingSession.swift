@@ -95,6 +95,9 @@ public struct SessionStats: Sendable {
     public var rvlCompressionRatio: Double
     /// Cumulative count of frames where depth was requested but ARKit returned nil.
     public var depthNilCount: UInt64
+    /// Cumulative count of frames dropped because per-frame processing couldn't keep
+    /// up (drop-if-busy backpressure). Expected to stay at/near 0 in healthy operation.
+    public var framesDropped: UInt64
     /// Cumulative count of failed UDP sends across all three channels.
     public var sendErrors: UInt64
 }
@@ -140,12 +143,19 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     /// Serial queue for recomputing aggregate status after a streamer state change.
     private let _statusQueue = DispatchQueue(label: "com.mikan.ARStreamer.SessionStatus")
 
+    /// Serial queue for per-frame processing (depth packing, RVL, matte resample, UDP
+    /// sends). Keeps that work off ARKit's capture-delegate thread — blocking there
+    /// throttles world tracking (ARKit's "resource constraints" warning). Frames are
+    /// dropped rather than queued when this is busy (see `enqueueFrame`), so at most one
+    /// frame's ARKit-owned pixel buffers are retained past the delegate callback.
+    private let _frameQueue = DispatchQueue(label: "com.mikan.ARStreamer.FrameProcessing", qos: .userInitiated)
+
     // `_framesCaptured`/`_framesEncoded`/`_rawDepthBytes`/`_compressedDepthBytes`/
     // `_depthNilCount`/`_encoderInitialized`/`_config` below are written from at
-    // least three different threads (ARKit's capture-delegate thread via
-    // `processFrame`, `H264Encoder`'s internal queue via `handleEncodedFrame`, and
-    // `_statusQueue` via `sampleStats`/`publishStats`), plus reset from the main
-    // thread in `start()`. `@unchecked Sendable` on this class only silences the
+    // least three different threads (`_frameQueue` via `processFrame`, plus the
+    // ARKit capture-delegate thread itself via `enqueueFrame`; `H264Encoder`'s
+    // internal queue via `handleEncodedFrame`; and `_statusQueue` via
+    // `sampleStats`/`publishStats`), plus reset from the main thread in `start()`. `@unchecked Sendable` on this class only silences the
     // compiler's Sendable check — it does not make these accesses safe on its own,
     // so every access to a field below goes through `_stateLock` (same pattern as
     // `ARCaptureController`'s `stateLock`).
@@ -161,6 +171,11 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     private var _compressedDepthBytes: UInt64 = 0
     /// Cumulative count of frames where depth was requested but ARKit returned nil. Guarded by `_stateLock`.
     private var _depthNilCount: UInt64 = 0
+    /// True while a frame is being processed on `_frameQueue`; drives the drop-if-busy
+    /// backpressure in `enqueueFrame`. Guarded by `_stateLock`.
+    private var _frameProcessingBusy: Bool = false
+    /// Cumulative count of frames dropped because processing was still busy. Guarded by `_stateLock`.
+    private var _framesDropped: UInt64 = 0
 
     // MARK: - Rolling-stats sampling (owned by _statusQueue via the timer)
 
@@ -174,13 +189,13 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     private var _lastCompressedDepthBytes: UInt64 = 0
 
     /// Current streaming config (nil when stopped). Guarded by `_stateLock` — written
-    /// on the main thread in `start()`, read on the ARKit capture thread in `processFrame`.
+    /// on the main thread in `start()`, read on `_frameQueue` in `processFrame`.
     private var _config: StreamingConfig?
 
     /// Pending request for the next real-data RVL test-vector capture (ticket A9
     /// follow-up - see `RVLTestVectorExporter`), or nil. One-shot: set from the main
-    /// thread by `captureNextDepthFrameAsTestVector`, consumed and cleared on the
-    /// ARKit capture thread in `processFrame` the next time a depth buffer arrives -
+    /// thread by `captureNextDepthFrameAsTestVector`, consumed and cleared on
+    /// `_frameQueue` in `processFrame` the next time a depth buffer arrives -
     /// guarded by `_stateLock` like `_config` above, for the same cross-thread reason
     /// (the callback closure crosses threads too, not just the description).
     private var _pendingTestVectorCapture: (description: String, onCaptured: (Result<String, Error>) -> Void)?
@@ -209,6 +224,7 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
             videoBitrateBps: 0,
             rvlCompressionRatio: 0,
             depthNilCount: 0,
+            framesDropped: 0,
             sendErrors: 0
         )
 
@@ -234,6 +250,8 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         _rawDepthBytes = 0
         _compressedDepthBytes = 0
         _depthNilCount = 0
+        _frameProcessingBusy = false
+        _framesDropped = 0
         // The encoder session is torn down on stop(); force it to be recreated on the
         // first frame of this session so that stop()/start() can be cycled repeatedly.
         _encoderInitialized = false
@@ -261,9 +279,10 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         depthStreamer.start()
         poseStreamer.start()
 
-        // Wire the frame-captured callback.
+        // Wire the frame-captured callback. This runs on ARKit's capture-delegate
+        // thread, so it only hands off to `_frameQueue` and returns immediately.
         captureController.onFrameCaptured = { [weak self] frame in
-            self?.processFrame(frame)
+            self?.enqueueFrame(frame)
         }
 
         // Start AR capture.
@@ -390,6 +409,7 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         let framesCaptured = _framesCaptured
         let framesEncoded = _framesEncoded
         let depthNilCount = _depthNilCount
+        let framesDropped = _framesDropped
         os_unfair_lock_unlock(&_stateLock)
 
         let newStats = SessionStats(
@@ -420,6 +440,7 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
             videoBitrateBps: videoBitrateBps,
             rvlCompressionRatio: rvlRatio,
             depthNilCount: depthNilCount,
+            framesDropped: framesDropped,
             sendErrors: videoErrors &+ depthErrors &+ poseErrors
         )
 
@@ -430,7 +451,32 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
 
     // MARK: - Frame processing
 
-    /// Called on ARKit's capture thread for each throttled frame. Must be fast.
+    /// Hand a captured frame to `_frameQueue`, or drop it if the queue is still busy
+    /// with the previous frame. Runs on ARKit's capture-delegate thread and returns
+    /// immediately — all heavy work happens in `processFrame` off that thread. The
+    /// drop-if-busy guard bounds retention of ARKit-owned pixel buffers to one frame,
+    /// avoiding backlog that would starve ARKit's capture pool.
+    private func enqueueFrame(_ frame: CapturedFrame) {
+        os_unfair_lock_lock(&_stateLock)
+        if _frameProcessingBusy {
+            _framesDropped &+= 1
+            os_unfair_lock_unlock(&_stateLock)
+            return
+        }
+        _frameProcessingBusy = true
+        os_unfair_lock_unlock(&_stateLock)
+
+        _frameQueue.async { [weak self] in
+            guard let self else { return }
+            self.processFrame(frame)
+            os_unfair_lock_lock(&self._stateLock)
+            self._frameProcessingBusy = false
+            os_unfair_lock_unlock(&self._stateLock)
+        }
+    }
+
+    /// Processes one throttled frame: encode submit, depth packing/send, pose send.
+    /// Runs on `_frameQueue` (never the ARKit capture thread) via `enqueueFrame`.
     private func processFrame(_ frame: CapturedFrame) {
         os_unfair_lock_lock(&_stateLock)
         _framesCaptured &+= 1
@@ -532,7 +578,7 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
 
     /// Whether the encoder session has been created (lazy init on first frame).
     /// Guarded by `_stateLock` — written on the main thread in `start()`, read/written
-    /// on the ARKit capture thread in `processFrame`.
+    /// on `_frameQueue` in `processFrame`.
     private var _encoderInitialized: Bool = false
 
     // MARK: - Streamer lifecycle

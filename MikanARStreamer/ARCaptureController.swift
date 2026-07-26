@@ -218,6 +218,7 @@ final class ARCaptureController: NSObject, ARSessionDelegate, @unchecked Sendabl
         os_unfair_lock_lock(&stateLock)
         let depthEnabled = _enableDepth
         let matteEnabled = _enableMatte
+        let targetFPS = _targetFPS
         os_unfair_lock_unlock(&stateLock)
         // .sceneDepth and .personSegmentation are independent semantics; either or both
         // may be requested. Build the set from whichever features are enabled.
@@ -225,7 +226,38 @@ final class ARCaptureController: NSObject, ARSessionDelegate, @unchecked Sendabl
         if depthEnabled { frameSemantics.insert(.sceneDepth) }
         if matteEnabled { frameSemantics.insert(.personSegmentation) }
         config.frameSemantics = frameSemantics
+
+        // ARKit runs the camera — and therefore the per-frame scene-depth and
+        // person-segmentation passes — at the capture format's frame rate, regardless
+        // of our emission throttle. The default format is typically 60 fps, so at a
+        // 30 fps (or lower) target we compute the matte/depth roughly twice as often
+        // as we ever emit. Pin the lowest-frame-rate format at the default resolution
+        // that still keeps up with the target, cutting that wasted compute at the
+        // source (this is the load behind ARKit's "resource constraints" warning).
+        if let videoFormat = Self.selectVideoFormat(targetFPS: targetFPS) {
+            config.videoFormat = videoFormat
+            print("[ARCaptureController] Video format: \(Int(videoFormat.imageResolution.width))x\(Int(videoFormat.imageResolution.height)) @ \(videoFormat.framesPerSecond)fps (emit target \(String(format: "%.0f", targetFPS))fps)")
+        }
         return config
+    }
+
+    /// Choose an `ARVideoFormat` that keeps the default capture resolution but runs at
+    /// the lowest supported frame rate ≥ `targetFPS`. Keeping the resolution identical
+    /// leaves the color/encoder path unchanged while reducing how often ARKit computes
+    /// scene depth and the person-segmentation matte. Returns nil when no formats are
+    /// reported, leaving ARKit's default in place.
+    private static func selectVideoFormat(targetFPS: Double) -> ARConfiguration.VideoFormat? {
+        let formats = ARWorldTrackingConfiguration.supportedVideoFormats
+        // `supportedVideoFormats.first` is the format ARKit would otherwise use.
+        guard let defaultFormat = formats.first else { return nil }
+        let resolution = defaultFormat.imageResolution
+        let sameResolution = formats.filter { $0.imageResolution == resolution }
+        // Prefer the slowest format that still keeps up with the emit rate; if the
+        // target exceeds every available rate, fall back to the fastest we have.
+        let meetsTarget = sameResolution.filter { Double($0.framesPerSecond) >= targetFPS }
+        return meetsTarget.min(by: { $0.framesPerSecond < $1.framesPerSecond })
+            ?? sameResolution.max(by: { $0.framesPerSecond < $1.framesPerSecond })
+            ?? defaultFormat
     }
 
     /// Re-run the current configuration with the latest depth setting.
