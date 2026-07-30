@@ -2,18 +2,20 @@
 """Local UDP test receiver for the Mikan AR Streamer iPhone app (Ticket A14).
 
 A throwaway dev tool — NOT shipped, not part of the Xcode project. It validates
-the iPhone's video + pose output independently of Mikan. Requires only the
-Python 3 standard library; `ffplay` (from FFmpeg) is optional and only needed
-for the live video preview.
+the iPhone's video output independently of Mikan. Requires only the Python 3
+standard library; `ffplay` (from FFmpeg) is optional and only needed for the
+live video preview.
 
-It binds two UDP sockets:
+It binds a single UDP socket:
 
-    video  -> basePort + 0   (RTP / RFC 6184 H.264)
-    pose   -> basePort + 2   (single 104-byte datagram)
+    video -> basePort + 0   (RTP / RFC 6184 H.264)
 
-and prints, roughly once per second, matched `frameSeq` progress across both
-streams plus per-stream packet/byte counts. Wire formats mirror the Swift
-senders exactly (see H264RTPPacketizer.swift, PosePacketFramer.swift).
+Pose rides inside that same RTP stream's own per-packet header extension (RFC
+5285 two-byte-header form) rather than arriving on a separate channel — there
+is no longer a `basePort + 2` pose socket. This prints, roughly once per
+second, video frame/packet progress plus (if verbose) the decoded pose
+attached to each frame. Wire format mirrors the Swift sender exactly (see
+H264RTPPacketizer.swift's `makeExtensionPayload`).
 
 Usage:
     python3 tools/test_receiver.py --base-port 27015
@@ -31,9 +33,10 @@ import subprocess
 import sys
 import time
 
-POSE_MAGIC = 0xAD01
-TYPE_POSE = 2
-POSE_PACKET_SIZE = 104  # NOTE: spec says 100; the real Swift layout is 104 (16-byte header).
+# RFC 5285 two-byte-header extension profile ("defined by profile" value).
+TWO_BYTE_EXT_PROFILE = 0x1000
+ARKIT_EXT_ELEMENT_ID = 1
+POSE_PAYLOAD_SIZE = 100  # frameSeq(4) | timestampUs(8) | transform[16](64) | fx,fy,cx,cy(16) | w,h(8)
 
 
 # ---------------------------------------------------------------------------
@@ -45,13 +48,16 @@ class StreamStats:
         self.name = name
         self.packets = 0
         self.bytes = 0
-        self.frames = set()      # distinct frameSeq values completed/seen
+        self.frames = set()      # distinct frameSeq values seen
+        self.pose_frames = set()  # distinct frameSeq values that carried a pose payload
         self.last_seq = None
-        self.gaps = 0            # count of skipped frameSeq values
-        self.bad = 0             # malformed packets
+        self.gaps = 0             # count of skipped frameSeq values
+        self.bad = 0               # malformed packets
 
-    def note_frame(self, seq):
+    def note_frame(self, seq, has_pose):
         self.frames.add(seq)
+        if has_pose:
+            self.pose_frames.add(seq)
         if self.last_seq is not None:
             # Wrap-safe forward delta (frameSeq is UInt32, monotonically increasing).
             delta = (seq - self.last_seq) & 0xFFFFFFFF
@@ -62,15 +68,15 @@ class StreamStats:
 
 
 # ---------------------------------------------------------------------------
-# Video (RTP / RFC 6184) parsing + Annex-B reassembly
+# Video (RTP / RFC 6184) + pose-in-extension parsing + Annex-B reassembly
 # ---------------------------------------------------------------------------
 
 class VideoReceiver:
-    def __init__(self, stats, sink=None):
+    def __init__(self, stats, verbose_pose=False, sink=None):
         self.stats = stats
+        self.verbose_pose = verbose_pose
         self.sink = sink                 # callable(bytes) for completed Annex-B NALs, or None
         self._fu_buffer = None           # bytearray while assembling an FU-A NAL
-        self.compression = None
 
     def handle(self, data):
         self.stats.packets += 1
@@ -87,23 +93,61 @@ class VideoReceiver:
             return
         offset = 12 + cc * 4
         frame_seq = None
+        has_pose = False
         if has_ext:
             if len(data) < offset + 4:
                 self.stats.bad += 1
                 return
-            _profile, ext_words = struct.unpack_from(">HH", data, offset)
+            profile, ext_words = struct.unpack_from(">HH", data, offset)
             ext_start = offset + 4
             ext_len = ext_words * 4
             ext = data[ext_start:ext_start + ext_len]
             offset = ext_start + ext_len
-            # Extension data payload: frameSeq(4B) | captureTimestampUs(8B), big-endian.
-            if len(ext) >= 4:
-                frame_seq = struct.unpack_from(">I", ext, 0)[0]
+            frame_seq, has_pose = self._parse_extension(profile, ext)
         payload = data[offset:]
         if frame_seq is not None:
-            self.stats.note_frame(frame_seq)
+            self.stats.note_frame(frame_seq, has_pose)
         if self.sink is not None and payload:
             self._reassemble(payload)
+
+    def _parse_extension(self, profile, ext):
+        """Returns (frame_seq, has_pose) from an RFC 5285 extension block, or (None, False)."""
+        if profile == TWO_BYTE_EXT_PROFILE:
+            # Two-byte-header form: 2-byte element ID/length header, then the
+            # element payload. Mikan/the current sender only ever emits one
+            # element (id=arkitRTPHeaderExtensionId, len=100, the pose-bearing
+            # payload) - see H264RTPPacketizer.makeExtensionPayload.
+            if len(ext) < 2:
+                return None, False
+            element_id = ext[0]
+            element_len = ext[1]
+            if element_id != ARKIT_EXT_ELEMENT_ID or element_len != POSE_PAYLOAD_SIZE:
+                return None, False
+            payload = ext[2:2 + POSE_PAYLOAD_SIZE]
+            if len(payload) < POSE_PAYLOAD_SIZE:
+                return None, False
+            return self._parse_pose_payload(payload)
+        elif profile == 0xBEDE:
+            # Legacy one-byte-header form (frameSeq + timestamp only, no pose) -
+            # kept only for interop with an older build of the sender.
+            if len(ext) < 4:
+                return None, False
+            frame_seq = struct.unpack_from(">I", ext, 0)[0]
+            return frame_seq, False
+        return None, False
+
+    def _parse_pose_payload(self, payload):
+        """Decode the 100-byte ARKitPoseInRTPPayload and print it if verbose."""
+        frame_seq, ts = struct.unpack_from(">IQ", payload, 0)
+        floats = struct.unpack_from(">22f", payload, 12)
+        transform = floats[0:16]   # row-major 4x4
+        fx, fy, cx, cy = floats[16:20]
+        img_w, img_h = floats[20:22]
+        if self.verbose_pose:
+            tx, ty, tz = transform[3], transform[7], transform[11]
+            print(f"    pose  seq={frame_seq} pos=({tx:+.3f},{ty:+.3f},{tz:+.3f}) "
+                  f"fx={fx:.1f} fy={fy:.1f} cx={cx:.1f} cy={cy:.1f} res={img_w:.0f}x{img_h:.0f}")
+        return frame_seq, True
 
     def _reassemble(self, payload):
         """Turn one RTP payload into Annex-B NAL bytes fed to the sink."""
@@ -139,38 +183,6 @@ class VideoReceiver:
 
 
 # ---------------------------------------------------------------------------
-# Pose parsing
-# ---------------------------------------------------------------------------
-
-class PoseReceiver:
-    def __init__(self, stats, verbose=False):
-        self.stats = stats
-        self.verbose = verbose
-        self.last = None
-
-    def handle(self, data):
-        self.stats.packets += 1
-        self.stats.bytes += len(data)
-        if len(data) != POSE_PACKET_SIZE:
-            self.stats.bad += 1
-            return
-        magic, version, ptype, frame_seq, ts = struct.unpack_from(">HBBIQ", data, 0)
-        if magic != POSE_MAGIC or ptype != TYPE_POSE:
-            self.stats.bad += 1
-            return
-        floats = struct.unpack_from(">22f", data, 16)
-        transform = floats[0:16]   # row-major 4x4
-        fx, fy, cx, cy = floats[16:20]
-        img_w, img_h = floats[20:22]
-        self.stats.note_frame(frame_seq)
-        self.last = (frame_seq, fx, fy, cx, cy, img_w, img_h)
-        if self.verbose:
-            tx, ty, tz = transform[3], transform[7], transform[11]
-            print(f"    pose  seq={frame_seq} pos=({tx:+.3f},{ty:+.3f},{tz:+.3f}) "
-                  f"fx={fx:.1f} fy={fy:.1f} cx={cx:.1f} cy={cy:.1f} res={img_w:.0f}x{img_h:.0f}")
-
-
-# ---------------------------------------------------------------------------
 # Main loop
 # ---------------------------------------------------------------------------
 
@@ -189,7 +201,7 @@ def make_socket(bind_host, port):
 def main():
     parser = argparse.ArgumentParser(description="Mikan AR Streamer UDP test receiver")
     parser.add_argument("--base-port", type=int, default=27015,
-                        help="video=base+0, pose=base+2 (default 27015)")
+                        help="video RTP port (pose rides inside it; default 27015)")
     parser.add_argument("--bind", default="0.0.0.0",
                         help="bind address (default 0.0.0.0 — accepts remote senders)")
     parser.add_argument("--save-video", metavar="PATH",
@@ -201,7 +213,6 @@ def main():
     args = parser.parse_args()
 
     video_port = args.base_port
-    pose_port = args.base_port + 2
 
     # --- Optional video sink (file and/or ffplay) ---
     video_file = open(args.save_video, "wb") if args.save_video else None
@@ -228,13 +239,10 @@ def main():
     sink = video_sink if (video_file or ffplay) else None
 
     video_stats = StreamStats("video")
-    pose_stats = StreamStats("pose")
-    video = VideoReceiver(video_stats, sink=sink)
-    pose = PoseReceiver(pose_stats, verbose=args.verbose_pose)
+    video = VideoReceiver(video_stats, verbose_pose=args.verbose_pose, sink=sink)
 
     socks = {
         make_socket(args.bind, video_port): video,
-        make_socket(args.bind, pose_port): pose,
     }
 
     running = {"go": True}
@@ -244,7 +252,7 @@ def main():
 
     signal.signal(signal.SIGINT, on_sigint)
 
-    print(f"Listening: video={video_port} pose={pose_port} "
+    print(f"Listening: video={video_port} (pose embedded in video RTP extension) "
           f"(bind {args.bind}). Ctrl-C to stop.")
 
     start = time.monotonic()
@@ -265,11 +273,11 @@ def main():
 
         now = time.monotonic()
         if now - last_report >= 1.0:
-            print_report(now - start, video_stats, pose_stats)
+            print_report(now - start, video_stats)
             last_report = now
 
     print("\n--- Final summary ---")
-    print_report(time.monotonic() - start, video_stats, pose_stats, final=True)
+    print_report(time.monotonic() - start, video_stats, final=True)
 
     for sock in socks:
         sock.close()
@@ -283,14 +291,12 @@ def main():
             pass
 
 
-def print_report(elapsed, video_stats, pose_stats, final=False):
-    matched = video_stats.frames & pose_stats.frames
+def print_report(elapsed, video_stats, final=False):
     header = "FINAL" if final else f"t={elapsed:5.1f}s"
     print(f"[{header}] "
           f"video: {len(video_stats.frames)} frm / {video_stats.packets} pkt "
           f"(gaps={video_stats.gaps}, bad={video_stats.bad}) | "
-          f"pose: {len(pose_stats.frames)} frm (bad={pose_stats.bad}) | "
-          f"matched(v+p)={len(matched)}")
+          f"pose: {len(video_stats.pose_frames)} frm")
 
 
 if __name__ == "__main__":

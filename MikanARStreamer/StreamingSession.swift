@@ -10,7 +10,9 @@ import os
 public struct StreamingConfig: Sendable {
     /// Target host IP address or hostname.
     public var host: String
-    /// Base UDP port. Video → `basePort`, Pose → `basePort + 2`.
+    /// Base UDP port for the video RTP stream. Pose rides inside that stream's own
+    /// per-packet RTP header extension (see ``H264RTPPacketizer``) — there is no
+    /// longer a separate pose UDP channel.
     public var basePort: UInt16
     /// Target video bitrate in bits-per-second.
     public var bitrate: Int
@@ -65,7 +67,6 @@ public struct StreamerStats: Sendable {
 /// previous interval, not per-frame.
 public struct SessionStats: Sendable {
     public var video: StreamerStats
-    public var pose: StreamerStats
     public var framesCaptured: UInt64
     public var framesEncoded: UInt64
     /// Measured emission rate over the last sampling interval (frames/sec).
@@ -75,7 +76,7 @@ public struct SessionStats: Sendable {
     /// Cumulative count of frames dropped because per-frame processing couldn't keep
     /// up (drop-if-busy backpressure). Expected to stay at/near 0 in healthy operation.
     public var framesDropped: UInt64
-    /// Cumulative count of failed UDP sends across both channels.
+    /// Cumulative count of failed UDP sends on the video channel.
     public var sendErrors: UInt64
 }
 
@@ -83,14 +84,12 @@ public struct SessionStats: Sendable {
 
 /// Orchestrates a full streaming session: capture → encode → packetize → send.
 ///
-/// Owns one ``ARCaptureController``, one ``H264Encoder``, two ``UDPStreamer``
-/// instances, and wires them together. Pose packets are sent immediately on the
-/// capture thread; video packets are sent asynchronously when the encoder produces
-/// a frame.
+/// Owns one ``ARCaptureController``, one ``H264Encoder``, and one ``UDPStreamer``
+/// for the video RTP stream, and wires them together. Pose is captured
+/// synchronously per frame and bridged (via `_pendingPoses`) across the encoder's
+/// async boundary so it can be embedded directly in that same frame's outgoing RTP
+/// packets (see ``H264RTPPacketizer``) — there is no separate pose channel.
 ///
-/// - Pose packets for a `frameSeq` may arrive at Mikan *before* the corresponding
-///   (asynchronously encoded) video packets — Mikan correlates by `frameSeq` with a
-///   completion timeout, so arrival order doesn't matter.
 /// - Stopping mid-encode flushes in-flight frames via `VTCompressionSessionCompleteFrames`
 ///   then invalidates the session.
 public final class StreamingSession: ObservableObject, @unchecked Sendable {
@@ -110,11 +109,9 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     private let packetizer = H264RTPPacketizer()
     // Recreated on each `start(config:)` to honor the config's host/basePort.
     private var videoStreamer: UDPStreamer
-    private var poseStreamer: UDPStreamer
 
-    /// Per-streamer state tracker (indexed by port offset: 0=video, 2=pose).
-    /// Mutated on _statusQueue only.
-    private var streamerStates: [Int: UDPStreamerState] = [:]
+    /// Video streamer's current connection state. Mutated on _statusQueue only.
+    private var videoStreamerState: UDPStreamerState = .connecting
 
     /// Serial queue for recomputing aggregate status after a streamer state change.
     private let _statusQueue = DispatchQueue(label: "com.mikan.ARStreamer.SessionStatus")
@@ -188,11 +185,9 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     ///   for the configured endpoint each time a session starts.
     public init(host: String = "127.0.0.1", basePort: UInt16 = 5004) {
         self.videoStreamer = UDPStreamer(host: host, port: basePort)
-        self.poseStreamer = UDPStreamer(host: host, port: basePort &+ 2)
 
         self.stats = SessionStats(
             video: StreamerStats(packetsSent: 0, bytesSent: 0, sendErrors: 0, state: .connecting, port: basePort),
-            pose: StreamerStats(packetsSent: 0, bytesSent: 0, sendErrors: 0, state: .connecting, port: basePort &+ 2),
             framesCaptured: 0,
             framesEncoded: 0,
             measuredFPS: 0,
@@ -229,10 +224,10 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         _encoderInitialized = false
         os_unfair_lock_unlock(&_stateLock)
 
-        streamerStates = [0: .connecting, 2: .connecting]
+        videoStreamerState = .connecting
 
-        // (Re)create the UDP streamers for this session's configured endpoint.
-        recreateStreamers(host: config.host, basePort: config.basePort)
+        // (Re)create the UDP streamer for this session's configured endpoint.
+        recreateStreamer(host: config.host, basePort: config.basePort)
 
         captureController.targetFPS = Double(config.fps)
 
@@ -243,9 +238,8 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
             self?.handleEncodedFrame(encoded)
         }
 
-        // Start the two UDP connections.
+        // Start the video UDP connection.
         videoStreamer.start()
-        poseStreamer.start()
 
         // Wire the frame-captured callback. This runs on ARKit's capture-delegate
         // thread, so it only hands off to `_frameQueue` and returns immediately.
@@ -277,9 +271,8 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         encoder.stop()
         encoder.onEncodedFrame = { _ in }
 
-        // Cancel all UDP connections.
+        // Cancel the UDP connection.
         videoStreamer.stop()
-        poseStreamer.stop()
 
         os_unfair_lock_lock(&_stateLock)
         _pendingPoses.removeAll()
@@ -344,7 +337,6 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     /// Build a `SessionStats` snapshot from current counters and publish on main.
     private func publishStats(measuredFPS: Double, videoBitrateBps: Double) {
         let videoErrors = videoStreamer.sendErrors
-        let poseErrors = poseStreamer.sendErrors
 
         os_unfair_lock_lock(&_stateLock)
         let framesCaptured = _framesCaptured
@@ -360,19 +352,12 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
                 state: videoStreamer.state,
                 port: videoStreamer.port
             ),
-            pose: StreamerStats(
-                packetsSent: poseStreamer.packetsSent,
-                bytesSent: poseStreamer.bytesSent,
-                sendErrors: poseErrors,
-                state: poseStreamer.state,
-                port: poseStreamer.port
-            ),
             framesCaptured: framesCaptured,
             framesEncoded: framesEncoded,
             measuredFPS: measuredFPS,
             videoBitrateBps: videoBitrateBps,
             framesDropped: framesDropped,
-            sendErrors: videoErrors &+ poseErrors
+            sendErrors: videoErrors
         )
 
         DispatchQueue.main.async { [weak self] in
@@ -442,18 +427,10 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         }
         os_unfair_lock_unlock(&_stateLock)
 
-        // --- Video channel: submit to H264 encoder ---
+        // --- Video channel: submit to H264 encoder. Pose (stashed above) is
+        // embedded directly into this frame's outgoing RTP packets once encoding
+        // completes - see handleEncodedFrame. ---
         encoder.encode(frame: frame)
-
-        // --- Pose channel (always sent, immediate) ---
-        let posePacket = PosePacketFramer.buildPosePacket(
-            frameSeq: frame.frameSeq,
-            timestampUs: frame.captureTimestampUs,
-            transform: frame.transform,
-            intrinsics: frame.intrinsics,
-            imageResolution: frame.imageResolution
-        )
-        poseStreamer.send(posePacket)
     }
 
     // MARK: - Encoded frame handling
@@ -486,28 +463,23 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
 
     // MARK: - Streamer lifecycle
 
-    /// Tear down and recreate the two UDP streamers bound to the given endpoint,
-    /// then re-wire their state-change callbacks. Called from ``start(config:)`` so
-    /// the config's `host`/`basePort` take effect (streamers can't be re-pointed in place).
-    private func recreateStreamers(host: String, basePort: UInt16) {
+    /// Tear down and recreate the video UDP streamer bound to the given endpoint,
+    /// then re-wire its state-change callback. Called from ``start(config:)`` so
+    /// the config's `host`/`basePort` take effect (the streamer can't be re-pointed in place).
+    private func recreateStreamer(host: String, basePort: UInt16) {
         videoStreamer.stop()
-        poseStreamer.stop()
 
         videoStreamer = UDPStreamer(host: host, port: basePort)
-        poseStreamer = UDPStreamer(host: host, port: basePort &+ 2)
 
         setupStreamerCallbacks()
     }
 
     // MARK: - Streamer state tracking
 
-    /// Wire up state-change callbacks on each streamer (called from init).
+    /// Wire up the state-change callback (called from init).
     private nonisolated func setupStreamerCallbacks() {
         videoStreamer.stateChanged = { [weak self] state in
-            self?.onStreamerStateChange(portOffset: 0, state: state)
-        }
-        poseStreamer.stateChanged = { [weak self] state in
-            self?.onStreamerStateChange(portOffset: 2, state: state)
+            self?.onStreamerStateChange(state: state)
         }
     }
 
@@ -518,29 +490,24 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         }
     }
 
-    /// Invoked on each streamer's internal queue when its state changes.
-    private func onStreamerStateChange(portOffset: Int, state: UDPStreamerState) {
-        streamerStates[portOffset] = state
+    /// Invoked on the video streamer's internal queue when its state changes.
+    private func onStreamerStateChange(state: UDPStreamerState) {
+        videoStreamerState = state
         _statusQueue.async { [weak self] in
             self?.updateConnectionStatus()
         }
     }
 
-    /// Recompute aggregate status from the streamer states. Called on _statusQueue.
+    /// Recompute aggregate status from the video streamer's state. Called on _statusQueue.
     private func updateConnectionStatus() {
-        let states = streamerStates
+        let state = videoStreamerState
 
-        if let failedState = states.first(where: { _, s in s.isFailure }) {
-            let reason: String
-            switch failedState.value {
-            case .failed(let msg): reason = msg
-            default: reason = "Connection failed"
-            }
-            publishStatus(.failed(reason))
+        if case .failed(let msg) = state {
+            publishStatus(.failed(msg))
             return
         }
 
-        if states[0] == .ready, states[2] == .ready {
+        if state == .ready {
             publishStatus(.ready)
             return
         }
@@ -552,14 +519,5 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         DispatchQueue.main.async { [weak self] in
             self?.connectionStatus = status
         }
-    }
-}
-
-// MARK: - Helpers
-
-private extension UDPStreamerState {
-    var isFailure: Bool {
-        if case .failed = self { return true }
-        return false
     }
 }

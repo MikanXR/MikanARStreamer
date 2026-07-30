@@ -18,9 +18,6 @@
 		A1000113 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A1000013 /* Foundation.framework */; };
 		A1000114 /* XCTest.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A1000014 /* XCTest.framework */; };
 		A1000115 /* VideoToolbox.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A1000015 /* VideoToolbox.framework */; };
-		A100011D /* PosePacketFramer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000C /* PosePacketFramer.swift */; };
-		A100011E /* PosePacketFramerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000D /* PosePacketFramerTests.swift */; };
-		A100011F /* PosePacketFramer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000C /* PosePacketFramer.swift */; };
 		A1000120 /* Network.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A1000016 /* Network.framework */; };
 		A1000121 /* UDPStreamer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000E /* UDPStreamer.swift */; };
 		A1000122 /* StreamingSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000F /* StreamingSession.swift */; };
@@ -46,8 +43,6 @@
 		A1000005 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A1000006 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A1000007 /* ARCaptureController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ARCaptureController.swift; sourceTree = "<group>"; };
-		A100000C /* PosePacketFramer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PosePacketFramer.swift; sourceTree = "<group>"; };
-		A100000D /* PosePacketFramerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PosePacketFramerTests.swift; sourceTree = "<group>"; };
 		A100000E /* UDPStreamer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UDPStreamer.swift; sourceTree = "<group>"; };
 		A100000F /* StreamingSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamingSession.swift; sourceTree = "<group>"; };
 		A1000010 /* UIKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UIKit.framework; path = Systems/Library/Frameworks/UIKit.framework; sourceTree = DEVELOPER_DIR; };
@@ -117,7 +112,6 @@
 				A100001C /* SettingsView.swift */,
 				A100001D /* StatsOverlayView.swift */,
 				A1000007 /* ARCaptureController.swift */,
-				A100000C /* PosePacketFramer.swift */,
 				A1000017 /* H264Encoder.swift */,
 				A1000019 /* H264RTPPacketizer.swift */,
 				A100000E /* UDPStreamer.swift */,
@@ -153,7 +147,6 @@
 		A1000310 /* MikanARStreamerTests */ = {
 			isa = PBXGroup;
 			children = (
-				A100000D /* PosePacketFramerTests.swift */,
 				A1000018 /* H264EncoderTests.swift */,
 				A100001A /* H264RTPPacketizerTests.swift */,
 			);
@@ -251,7 +244,6 @@
 				A1000103 /* AppState.swift in Sources */,
 				A1000104 /* CapabilityCheckView.swift in Sources */,
 				A1000105 /* ARCaptureController.swift in Sources */,
-				A100011D /* PosePacketFramer.swift in Sources */,
 				A1000123 /* H264Encoder.swift in Sources */,
 				A1000125 /* H264RTPPacketizer.swift in Sources */,
 				A1000121 /* UDPStreamer.swift in Sources */,
@@ -267,10 +259,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				AA7EE76B3015361300C4439E /* ARCaptureController.swift in Sources */,
-				A100011F /* PosePacketFramer.swift in Sources */,
 				AA7EE76C3015361300C4439E /* H264Encoder.swift in Sources */,
 				A1000126 /* H264RTPPacketizer.swift in Sources */,
-				A100011E /* PosePacketFramerTests.swift in Sources */,
 				A1000124 /* H264EncoderTests.swift in Sources */,
 				A1000127 /* H264RTPPacketizerTests.swift in Sources */,
 			);

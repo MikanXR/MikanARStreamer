@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """
-UDP stream listener for testing MikanARStreamer's two-channel output.
+UDP stream listener for testing MikanARStreamer's video output.
 
-Binds to two UDP ports (basePort, basePort+2) and prints received datagrams
-with timing and size information. Run this on your Mac and point the app at
-127.0.0.1 with the same basePort.
+Binds to a single UDP port (basePort) and prints received datagrams with
+timing and size information. Run this on your Mac and point the app at
+127.0.0.1 with the same basePort. Pose now rides inside the video RTP
+stream's own per-packet header extension rather than a separate basePort+2
+channel — see tools/test_receiver.py for a receiver that actually decodes
+the RTP/pose wire format; this script only does raw per-port packet counting.
 
 Usage:
-    python3 test_udp_listener.py              # listens on 5004, 5006
-    python3 test_udp_listener.py --port 6000  # listens on 6000, 6002
+    python3 test_udp_listener.py              # listens on 5004
+    python3 test_udp_listener.py --port 6000  # listens on 6000
     python3 test_udp_listener.py --duration 10  # auto-exit after 10 seconds
 """
 
@@ -105,7 +108,6 @@ def print_summary():
             s = _stats[port]
             label = {
                 "video": "VIDEO",
-                "pose": "POSE",
             }.get(port, f"PORT_{port}")
             duration = s["last"] - s["first"] if s["packets"] > 1 else 0
             bps = s["bytes"] / duration * 8 if duration > 0 else 0
@@ -125,7 +127,7 @@ def main():
     parser = argparse.ArgumentParser(description="MikanARStreamer UDP test listener")
     parser.add_argument(
         "--port", type=int, default=5004,
-        help="Base UDP port (default: 5004). Listens on base, base+1, base+2."
+        help="Base UDP port (default: 5004)."
     )
     parser.add_argument(
         "--duration", type=float, default=0,
@@ -138,7 +140,6 @@ def main():
 
     ports = [
         (base, "video"),
-        (base + 2, "pose"),
     ]
 
     threads = []

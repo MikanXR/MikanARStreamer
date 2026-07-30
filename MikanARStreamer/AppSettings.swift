@@ -72,11 +72,11 @@ struct AppSettings: Sendable {
     var fps: TargetFPS
 
     /// Convert into the network-layer configuration consumed by ``StreamingSession``.
-    /// `basePort` is clamped into the valid UDP range (leaving room for `+2`, the pose channel).
+    /// `basePort` is clamped into the valid non-privileged UDP range.
     var streamingConfig: StreamingConfig {
         StreamingConfig(
             host: host.trimmingCharacters(in: .whitespacesAndNewlines),
-            basePort: UInt16(clamping: min(max(basePort, 1024), 65533)),
+            basePort: UInt16(clamping: min(max(basePort, 1024), 65535)),
             bitrate: bitrate.bitsPerSecond,
             fps: fps.rawValue
         )

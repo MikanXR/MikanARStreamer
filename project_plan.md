@@ -10,6 +10,21 @@
 > extension instead of its own UDP channel. The ticket list below is kept for
 > historical context on the original design; tickets for removed depth/matte
 > functionality (A3, A4, A9, A17-class matte work) are no longer applicable.
+>
+> **Phase 5 update:** the pose-in-RTP redesign is now live on this side too —
+> the separate `basePort+2` pose UDP channel, `poseStreamer`, and
+> `PosePacketFramer.swift` have all been deleted. `StreamingSession` now only
+> owns a single `UDPStreamer` (video). Pose is still captured synchronously per
+> frame in `processFrame`, but instead of being framed into its own datagram
+> and sent immediately, it's stashed in a `frameSeq`-keyed side table
+> (`_pendingPoses`) and picked back up in `handleEncodedFrame`, where
+> `H264RTPPacketizer.packetize(_:pose:)` embeds it directly into that frame's
+> outgoing RTP packets via a two-byte-form RFC 5285 header extension. Real
+> behavioral changes from this (see MikanXR's `project_plan.md` for the
+> receive-side detail): ~8% larger RTP packets on the wire; pose now arrives
+> exactly when its video frame does, never independently; `SessionStats`/
+> `StatsOverlayView` lost their separate pose packet/byte/error counters (only
+> `video` stats remain — pose no longer has its own socket to measure).
 
 ## Context
 
