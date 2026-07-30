@@ -1,5 +1,6 @@
 import CoreMedia
 import Foundation
+import QuartzCore
 import VideoToolbox
 
 /// Output from the H.264 encoder, carrying one access unit (frame).
@@ -86,6 +87,20 @@ public final class H264Encoder: @unchecked Sendable {
     private var _bitrate: Int = 0
     private var _fps: Int = 30
 
+    // Live diagnostic for the periodic-hitch investigation (see project
+    // history): wall-clock time VTCompressionSessionEncodeFrame was called for
+    // a given frameSeq, so outputCallback can compute real encode latency once
+    // that frame's output arrives - directly tests whether keyframes take
+    // measurably longer to encode than regular frames, independent of bitrate
+    // or network effects. Only touched on _queue (doEncode/outputCallback both
+    // run there per this class's own doc comment above), same as every other
+    // encoder-session field here - no locking needed, mirrors StreamingSession's
+    // _pendingPoses FIFO-eviction shape so a frame VTCompressionSession silently
+    // drops internally doesn't leak an entry forever.
+    private var _encodeStartTimes: [UInt32: CFTimeInterval] = [:]
+    private var _encodeStartOrder: [UInt32] = []
+    private let kMaxPendingEncodeStarts = 60
+
     // MARK: - Init
 
     public init() {
@@ -144,7 +159,17 @@ public final class H264Encoder: @unchecked Sendable {
         VTSessionSetProperty(s, key: kVTCompressionPropertyKey_DataRateLimits,
                              value: [bytesPerSecondCap, 1] as CFArray)
 
-        let keyframeInterval = max(fps, 1)
+        // Live diagnostic for the periodic-hitch investigation (see project
+        // history): bumped from 1x fps (every 1s) to 4x fps (every 4s) to test
+        // whether hitch *frequency* on the Mikan receive side scales down
+        // proportionally with keyframe cadence - if it does, that confirms the
+        // keyframe boundary itself (not bitrate, which was already ruled out) is
+        // the trigger, regardless of which side (encode vs. decode/pipeline
+        // renegotiation) turns out to be the actual mechanism. Revisit this
+        // value once the root cause is confirmed - 4s is a deliberately generous
+        // interval for this experiment, not necessarily the right steady-state
+        // choice.
+        let keyframeInterval = max(fps * 4, 1)
         VTSessionSetProperty(s, key: kVTCompressionPropertyKey_MaxKeyFrameInterval,
                              value: keyframeInterval as CFNumber)
         VTSessionSetProperty(s, key: kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration,
@@ -197,6 +222,13 @@ public final class H264Encoder: @unchecked Sendable {
         // output callback. The callback subtracts 1 to recover the original value.
         let refcon = UnsafeMutableRawPointer(bitPattern: UInt(frame.frameSeq) + 1)
 
+        _encodeStartTimes[frame.frameSeq] = CACurrentMediaTime()
+        _encodeStartOrder.append(frame.frameSeq)
+        if _encodeStartOrder.count > kMaxPendingEncodeStarts {
+            let evicted = _encodeStartOrder.removeFirst()
+            _encodeStartTimes.removeValue(forKey: evicted)
+        }
+
         var infoFlags: VTEncodeInfoFlags = []
 
         VTCompressionSessionEncodeFrame(
@@ -241,6 +273,21 @@ public final class H264Encoder: @unchecked Sendable {
 
         let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
         let timestampUs = UInt64(CMTimeGetSeconds(pts) * 1_000_000)
+
+        // Live diagnostic for the periodic-hitch investigation (see
+        // _encodeStartTimes's own comment) - logs real encode latency
+        // (VTCompressionSessionEncodeFrame call -> this callback firing for the
+        // same frameSeq) tagged with isKeyFrame, so a keyframe-specific encode
+        // stall would show up directly here rather than needing to be inferred
+        // from Mikan-side receive timing.
+        if let startTime = _encodeStartTimes.removeValue(forKey: seq32) {
+            if let index = _encodeStartOrder.firstIndex(of: seq32) {
+                _encodeStartOrder.remove(at: index)
+            }
+            let encodeLatencyMs = (CACurrentMediaTime() - startTime) * 1000.0
+            print("[H264Encoder] frameSeq=\(seq32) isKeyFrame=\(isKeyFrame) "
+                  + "encodeLatencyMs=\(String(format: "%.1f", encodeLatencyMs))")
+        }
 
         let encoded = EncodedFrame(
             frameSeq: seq32,
