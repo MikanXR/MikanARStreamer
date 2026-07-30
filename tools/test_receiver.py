@@ -2,26 +2,23 @@
 """Local UDP test receiver for the Mikan AR Streamer iPhone app (Ticket A14).
 
 A throwaway dev tool — NOT shipped, not part of the Xcode project. It validates
-the full iPhone output (video / depth / pose) independently of Mikan, well before
-Tracks C/D exist. Requires only the Python 3 standard library; `ffplay` (from
-FFmpeg) is optional and only needed for the live video preview.
+the iPhone's video + pose output independently of Mikan. Requires only the
+Python 3 standard library; `ffplay` (from FFmpeg) is optional and only needed
+for the live video preview.
 
-It binds three UDP sockets:
+It binds two UDP sockets:
 
     video  -> basePort + 0   (RTP / RFC 6184 H.264)
-    depth  -> basePort + 1   (fragmented custom packets, RVL + RLE)
     pose   -> basePort + 2   (single 104-byte datagram)
 
-and prints, roughly once per second, matched `frameSeq` progress across all three
-streams plus per-stream packet/byte counts, depth reassembly health, and RVL
-compression ratios. Wire formats mirror the Swift senders exactly (see
-DepthPacketFramer.swift, H264RTPPacketizer.swift, PosePacketFramer.swift).
+and prints, roughly once per second, matched `frameSeq` progress across both
+streams plus per-stream packet/byte counts. Wire formats mirror the Swift
+senders exactly (see H264RTPPacketizer.swift, PosePacketFramer.swift).
 
 Usage:
     python3 tools/test_receiver.py --base-port 27015
     python3 tools/test_receiver.py --base-port 27015 --play          # live preview via ffplay
     python3 tools/test_receiver.py --base-port 27015 --save-video out.h264
-    python3 tools/test_receiver.py --base-port 27015 --verbose-depth  # per-frame RVL detail
 """
 
 import argparse
@@ -34,92 +31,9 @@ import subprocess
 import sys
 import time
 
-DEPTH_MAGIC = 0xAD01
 POSE_MAGIC = 0xAD01
-TYPE_DEPTH = 1
 TYPE_POSE = 2
-DEPTH_W, DEPTH_H = 256, 192
-DEPTH_PIXELS = DEPTH_W * DEPTH_H
 POSE_PACKET_SIZE = 104  # NOTE: spec says 100; the real Swift layout is 104 (16-byte header).
-STALE_SECONDS = 1.0     # drop incomplete depth frames older than this
-
-
-# ---------------------------------------------------------------------------
-# RVL decode (mirrors RVLCodec.swift)
-# ---------------------------------------------------------------------------
-
-def _unpack_nibbles(data):
-    """High nibble first, then low nibble — matches packNibbles()."""
-    nibbles = []
-    for b in data:
-        nibbles.append((b >> 4) & 0xF)
-        nibbles.append(b & 0xF)
-    return nibbles
-
-
-def _decode_nibbles(nibbles, offset):
-    """3 data bits per nibble, LSB first; high bit (0x8) = continuation."""
-    result = 0
-    shift = 0
-    n = len(nibbles)
-    while offset < n:
-        nib = nibbles[offset]
-        offset += 1
-        result |= (nib & 0x7) << shift
-        shift += 3
-        if (nib & 0x8) == 0:
-            break
-    return result, offset
-
-
-def _zigzag_decode(value):
-    if value % 2 == 0:
-        return value // 2
-    return -(value // 2) - 1
-
-
-def rvl_decode(data, expected_count=DEPTH_PIXELS):
-    """Decode RVL bytes to a list of UInt16 depth values (mm). 0 = invalid."""
-    if expected_count <= 0:
-        return []
-    nibbles = _unpack_nibbles(data)
-    result = [0] * expected_count
-    offset = 0
-    pos = 0
-    n = len(nibbles)
-    while pos < expected_count and offset < n:
-        zero_run, offset = _decode_nibbles(nibbles, offset)
-        for _ in range(zero_run):
-            if pos >= expected_count:
-                break
-            result[pos] = 0
-            pos += 1
-        if pos >= expected_count:
-            break
-        run_length, offset = _decode_nibbles(nibbles, offset)
-        prev = 0
-        for k in range(run_length):
-            if pos >= expected_count:
-                break
-            enc, offset = _decode_nibbles(nibbles, offset)
-            delta = _zigzag_decode(enc)
-            value = delta if k == 0 else prev + delta
-            prev = value
-            result[pos] = value & 0xFFFF
-            pos += 1
-    return result
-
-
-def unpack_confidence_rle(data):
-    """[value, runLength] byte pairs -> expanded confidence list."""
-    result = []
-    i = 0
-    while i + 1 < len(data):
-        value = data[i]
-        run = data[i + 1]
-        result.extend([value] * run)
-        i += 2
-    return result
 
 
 # ---------------------------------------------------------------------------
@@ -225,98 +139,6 @@ class VideoReceiver:
 
 
 # ---------------------------------------------------------------------------
-# Depth fragment reassembly
-# ---------------------------------------------------------------------------
-
-class DepthAssembly:
-    __slots__ = ("frag_count", "fragments", "first_seen", "timestamp")
-
-    def __init__(self, frag_count, timestamp):
-        self.frag_count = frag_count
-        self.fragments = {}
-        self.first_seen = time.monotonic()
-        self.timestamp = timestamp
-
-
-class DepthReceiver:
-    def __init__(self, stats, verbose=False):
-        self.stats = stats
-        self.verbose = verbose
-        self.pending = {}          # frameSeq -> DepthAssembly
-        self.dropped_incomplete = 0
-        self.last_ratio = 0.0
-
-    def handle(self, data):
-        self.stats.packets += 1
-        self.stats.bytes += len(data)
-        if len(data) < 20:
-            self.stats.bad += 1
-            return
-        magic, version, ptype, frame_seq, ts, frag_index, frag_count = \
-            struct.unpack_from(">HBBIQHH", data, 0)
-        if magic != DEPTH_MAGIC or ptype != TYPE_DEPTH:
-            self.stats.bad += 1
-            return
-        chunk = data[20:]
-
-        asm = self.pending.get(frame_seq)
-        if asm is None:
-            asm = DepthAssembly(frag_count, ts)
-            self.pending[frame_seq] = asm
-        asm.fragments[frag_index] = chunk  # dict dedups duplicate fragments
-
-        if len(asm.fragments) == asm.frag_count:
-            del self.pending[frame_seq]
-            self._complete(frame_seq, asm)
-
-        self._sweep()
-
-    def _complete(self, frame_seq, asm):
-        payload = b"".join(asm.fragments[i] for i in range(asm.frag_count))
-        try:
-            rvl_len = struct.unpack_from(">I", payload, 0)[0]
-            rvl_bytes = payload[4:4 + rvl_len]
-            conf_off = 4 + rvl_len
-            conf_len = struct.unpack_from(">I", payload, conf_off)[0]
-            conf_bytes = payload[conf_off + 4:conf_off + 4 + conf_len]
-        except struct.error:
-            self.stats.bad += 1
-            return
-        if len(rvl_bytes) != rvl_len or len(conf_bytes) != conf_len:
-            self.stats.bad += 1
-            return
-
-        depth = rvl_decode(rvl_bytes, DEPTH_PIXELS)
-        conf = unpack_confidence_rle(conf_bytes)
-
-        ok = len(depth) == DEPTH_PIXELS
-        raw_bytes = DEPTH_PIXELS * 2
-        self.last_ratio = (raw_bytes / rvl_len) if rvl_len else 0.0
-        self.stats.note_frame(frame_seq)
-
-        if self.verbose:
-            valid = sum(1 for d in depth if d != 0)
-            nonzero = [d for d in depth if d != 0]
-            dmin = min(nonzero) if nonzero else 0
-            dmax = max(nonzero) if nonzero else 0
-            conf_ok = "ok" if len(conf) == DEPTH_PIXELS else f"conf={len(conf)}"
-            print(f"    depth seq={frame_seq} frags={asm.frag_count} "
-                  f"rvl={rvl_len}B ratio={self.last_ratio:.2f}x "
-                  f"valid={valid}/{DEPTH_PIXELS} range={dmin}-{dmax}mm {conf_ok}"
-                  + ("" if ok else "  !! decode length mismatch"))
-        if not ok:
-            self.stats.bad += 1
-
-    def _sweep(self):
-        now = time.monotonic()
-        stale = [seq for seq, asm in self.pending.items()
-                 if now - asm.first_seen > STALE_SECONDS]
-        for seq in stale:
-            del self.pending[seq]
-            self.dropped_incomplete += 1
-
-
-# ---------------------------------------------------------------------------
 # Pose parsing
 # ---------------------------------------------------------------------------
 
@@ -355,7 +177,6 @@ class PoseReceiver:
 def make_socket(bind_host, port):
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    # Generous receive buffer — depth frames arrive as bursts of fragments.
     try:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4 * 1024 * 1024)
     except OSError:
@@ -368,21 +189,18 @@ def make_socket(bind_host, port):
 def main():
     parser = argparse.ArgumentParser(description="Mikan AR Streamer UDP test receiver")
     parser.add_argument("--base-port", type=int, default=27015,
-                        help="video=base+0, depth=base+1, pose=base+2 (default 27015)")
+                        help="video=base+0, pose=base+2 (default 27015)")
     parser.add_argument("--bind", default="0.0.0.0",
                         help="bind address (default 0.0.0.0 — accepts remote senders)")
     parser.add_argument("--save-video", metavar="PATH",
                         help="write reassembled Annex-B H.264 to this file")
     parser.add_argument("--play", action="store_true",
                         help="pipe reassembled H.264 to ffplay for a live preview")
-    parser.add_argument("--verbose-depth", action="store_true",
-                        help="print per-frame depth decode detail")
     parser.add_argument("--verbose-pose", action="store_true",
                         help="print per-frame pose detail")
     args = parser.parse_args()
 
     video_port = args.base_port
-    depth_port = args.base_port + 1
     pose_port = args.base_port + 2
 
     # --- Optional video sink (file and/or ffplay) ---
@@ -410,15 +228,12 @@ def main():
     sink = video_sink if (video_file or ffplay) else None
 
     video_stats = StreamStats("video")
-    depth_stats = StreamStats("depth")
     pose_stats = StreamStats("pose")
     video = VideoReceiver(video_stats, sink=sink)
-    depth = DepthReceiver(depth_stats, verbose=args.verbose_depth)
     pose = PoseReceiver(pose_stats, verbose=args.verbose_pose)
 
     socks = {
         make_socket(args.bind, video_port): video,
-        make_socket(args.bind, depth_port): depth,
         make_socket(args.bind, pose_port): pose,
     }
 
@@ -429,7 +244,7 @@ def main():
 
     signal.signal(signal.SIGINT, on_sigint)
 
-    print(f"Listening: video={video_port} depth={depth_port} pose={pose_port} "
+    print(f"Listening: video={video_port} pose={pose_port} "
           f"(bind {args.bind}). Ctrl-C to stop.")
 
     start = time.monotonic()
@@ -450,11 +265,11 @@ def main():
 
         now = time.monotonic()
         if now - last_report >= 1.0:
-            print_report(now - start, video_stats, depth_stats, pose_stats, depth)
+            print_report(now - start, video_stats, pose_stats)
             last_report = now
 
     print("\n--- Final summary ---")
-    print_report(time.monotonic() - start, video_stats, depth_stats, pose_stats, depth, final=True)
+    print_report(time.monotonic() - start, video_stats, pose_stats, final=True)
 
     for sock in socks:
         sock.close()
@@ -468,18 +283,14 @@ def main():
             pass
 
 
-def print_report(elapsed, video_stats, depth_stats, pose_stats, depth, final=False):
-    common = video_stats.frames & depth_stats.frames & pose_stats.frames
-    v_and_p = video_stats.frames & pose_stats.frames
+def print_report(elapsed, video_stats, pose_stats, final=False):
+    matched = video_stats.frames & pose_stats.frames
     header = "FINAL" if final else f"t={elapsed:5.1f}s"
     print(f"[{header}] "
           f"video: {len(video_stats.frames)} frm / {video_stats.packets} pkt "
           f"(gaps={video_stats.gaps}, bad={video_stats.bad}) | "
-          f"depth: {len(depth_stats.frames)} frm "
-          f"(incomplete-dropped={depth.dropped_incomplete}, ratio={depth.last_ratio:.2f}x, "
-          f"bad={depth_stats.bad}) | "
           f"pose: {len(pose_stats.frames)} frm (bad={pose_stats.bad}) | "
-          f"matched(v+d+p)={len(common)} matched(v+p)={len(v_and_p)}")
+          f"matched(v+p)={len(matched)}")
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 import CoreMedia
 import Foundation
 import VideoToolbox
+import simd
 
 // MARK: - Wire protocol constants
 
@@ -12,6 +13,32 @@ import VideoToolbox
 
 /// Default SSRC — "MIK1" in ASCII. Mikan correlates by header extension, not SSRC.
 @usableFromInline let DefaultSSRC: UInt32 = 0x4D494B31
+
+/// The fixed RFC 5285 extension id both sides use for the pose-bearing RTP header
+/// extension - must match `kARKitRTPHeaderExtensionId` in Mikan's
+/// `ARKitRTPHeaderExtension.h`.
+private let arkitRTPHeaderExtensionId: UInt8 = 1
+
+// MARK: - RTPPose
+
+/// Per-frame pose sample carried in the video RTP stream's header extension (see
+/// `H264RTPPacketizer.makeExtensionPayload`). Bridged from `StreamingSession`'s
+/// captured frame across the `VTCompressionSession` async encode boundary - only
+/// `frameSeq` survives that boundary natively (smuggled via refcon - see
+/// `H264Encoder`), so `StreamingSession` stashes the rest in a side table keyed
+/// by `frameSeq` and hands it back here once the corresponding `EncodedFrame`
+/// comes out the other side.
+public struct RTPPose: Sendable {
+    public let transform: simd_float4x4
+    public let intrinsics: simd_float3x3
+    public let imageResolution: CGSize
+
+    public init(transform: simd_float4x4, intrinsics: simd_float3x3, imageResolution: CGSize) {
+        self.transform = transform
+        self.intrinsics = intrinsics
+        self.imageResolution = imageResolution
+    }
+}
 
 // MARK: - NAL unit
 
@@ -43,7 +70,8 @@ struct NALUnit {
 /// 3. Packetizes each NAL unit into one or more RTP packets:
 ///    - ≤ `maxPayloadSize` bytes → single-NAL-unit mode
 ///    - larger → FU-A fragments per RFC 6184 §5.8
-/// 4. Attaches an RFC 5285 one-byte-header extension carrying `frameSeq` + `captureTimestampUs`.
+/// 4. Attaches an RFC 5285 two-byte-header extension carrying `frameSeq` +
+///    `captureTimestampUs` + the frame-coupled camera pose, on every packet.
 ///
 /// Maintains a monotonically incrementing RTP sequence number across calls.
 public final class H264RTPPacketizer {
@@ -60,10 +88,14 @@ public final class H264RTPPacketizer {
     /// Fixed RTP header size in bytes (V/P/X/CC/M/PT + seq + timestamp + SSRC; CC=0).
     private let rtpHeaderSize = 12
 
-    /// Fixed RFC 5285 one-byte-header extension size in bytes: 4-byte generic
-    /// extension header (0xBEDE cookie + length) + 1-byte per-element ID/length +
-    /// 12-byte payload, padded to the next 4-byte boundary (+3 bytes).
-    private let extensionSize = 20
+    /// Fixed RFC 5285 two-byte-header extension size in bytes: 4-byte generic
+    /// extension header (`0x1000` profile + length) + 2-byte per-element ID/length
+    /// + 100-byte pose payload, padded to the next 4-byte boundary (+2 bytes).
+    /// Always this fixed size regardless of whether a real pose was available for
+    /// this frame (see `makeExtensionPayload`'s zero-fallback) - the extension's
+    /// size (and therefore the FU-A fragmentation budget derived from it) must
+    /// stay constant per packet, not vary with pose availability.
+    private let extensionSize = 108
 
     // MARK: - Init
 
@@ -76,16 +108,24 @@ public final class H264RTPPacketizer {
 
     /// Packetize an encoded frame into an array of RTP UDP datagrams.
     ///
-    /// - Parameter frame: Encoded frame from ``H264Encoder``.
+    /// - Parameters:
+    ///   - frame: Encoded frame from ``H264Encoder``.
+    ///   - pose: The frame-coupled camera pose for `frame.frameSeq`, if
+    ///     `StreamingSession`'s pending-pose side table still had it by the time
+    ///     this frame came back from the encoder (should be the common case -
+    ///     see that type's own eviction note for the rare miss).  `nil` still
+    ///     produces a full-size extension with a zeroed pose payload, not a
+    ///     smaller one - see `makeExtensionPayload`.
     /// - Returns: Array of `Data`, each ready to send as one UDP datagram.
     ///   Packets for the same access unit share the same header extension values;
     ///   the last packet has the RTP marker bit set.
-    public func packetize(_ frame: EncodedFrame) -> [Data] {
+    public func packetize(_ frame: EncodedFrame, pose: RTPPose?) -> [Data] {
         let nalUnits = extractNALUnits(from: frame.sampleBuffer, isKeyFrame: frame.isKeyFrame)
         return packetizeRTP(
             nalUnits: nalUnits,
             frameSeq: frame.frameSeq,
-            timestampUs: frame.captureTimestampUs
+            timestampUs: frame.captureTimestampUs,
+            pose: pose
         )
     }
 
@@ -207,7 +247,7 @@ public final class H264RTPPacketizer {
     // MARK: - RTP packetization (RFC 6184)
 
     /// Packetize an array of NAL units into RTP datagrams.
-    func packetizeRTP(nalUnits: [NALUnit], frameSeq: UInt32, timestampUs: UInt64) -> [Data] {
+    func packetizeRTP(nalUnits: [NALUnit], frameSeq: UInt32, timestampUs: UInt64, pose: RTPPose?) -> [Data] {
         var packets: [Data] = []
 
         for (index, nal) in nalUnits.enumerated() {
@@ -216,7 +256,8 @@ public final class H264RTPPacketizer {
                 nal: nal,
                 marker: isLast,
                 frameSeq: frameSeq,
-                timestampUs: timestampUs
+                timestampUs: timestampUs,
+                pose: pose
             )
             packets.append(contentsOf: rtpPackets)
         }
@@ -229,7 +270,8 @@ public final class H264RTPPacketizer {
         nal: NALUnit,
         marker: Bool,
         frameSeq: UInt32,
-        timestampUs: UInt64
+        timestampUs: UInt64,
+        pose: RTPPose?
     ) -> [Data] {
         // Fragment when the complete datagram (RTP header + extension + NAL data)
         // would exceed the UDP payload budget.
@@ -238,14 +280,16 @@ public final class H264RTPPacketizer {
                 nalData: nal.data,
                 marker: marker,
                 frameSeq: frameSeq,
-                timestampUs: timestampUs
+                timestampUs: timestampUs,
+                pose: pose
             )]
         } else {
             return makeFUAPackets(
                 nal: nal,
                 marker: marker,
                 frameSeq: frameSeq,
-                timestampUs: timestampUs
+                timestampUs: timestampUs,
+                pose: pose
             )
         }
     }
@@ -255,11 +299,12 @@ public final class H264RTPPacketizer {
         nalData: Data,
         marker: Bool,
         frameSeq: UInt32,
-        timestampUs: UInt64
+        timestampUs: UInt64,
+        pose: RTPPose?
     ) -> Data {
         var packet = Data()
         packet.append(contentsOf: makeRTPHeader(marker: marker, timestampUs: timestampUs))
-        packet.append(contentsOf: makeExtensionPayload(frameSeq: frameSeq, timestampUs: timestampUs))
+        packet.append(contentsOf: makeExtensionPayload(frameSeq: frameSeq, timestampUs: timestampUs, pose: pose))
         packet.append(contentsOf: nalData)
         return packet
     }
@@ -269,7 +314,8 @@ public final class H264RTPPacketizer {
         nal: NALUnit,
         marker: Bool,
         frameSeq: UInt32,
-        timestampUs: UInt64
+        timestampUs: UInt64,
+        pose: RTPPose?
     ) -> [Data] {
         let payload = stripNALHeader(nal.data)
         // Preserve the original NAL header's F/NRI bits for the FU indicator (the
@@ -288,7 +334,7 @@ public final class H264RTPPacketizer {
 
             var packet = Data()
             packet.append(contentsOf: makeRTPHeader(marker: isLast && marker, timestampUs: timestampUs))
-            packet.append(contentsOf: makeExtensionPayload(frameSeq: frameSeq, timestampUs: timestampUs))
+            packet.append(contentsOf: makeExtensionPayload(frameSeq: frameSeq, timestampUs: timestampUs, pose: pose))
             packet.append(makeFUIndicator(nalHeaderByte))
             packet.append(makeFUHeader(start: isFirst, end: isLast, nalType: nal.type))
             packet.append(payload[offset..<fragEnd])
@@ -345,47 +391,107 @@ public final class H264RTPPacketizer {
         return header
     }
 
-    /// Build the RFC 5285 §4.2 one-byte-header extension block (20 bytes total).
+    /// Build the RFC 5285 §4.3 two-byte-header extension block (108 bytes total),
+    /// carrying `frameSeq` + `captureTimestampUs` + the frame-coupled pose on
+    /// every packet (unlike the earlier frameSeq-only extension, which used the
+    /// smaller one-byte-header form - see `ARKitRTPHeaderExtension.h` on the
+    /// Mikan side for the tolerant reader that accepts either).
     ///
     /// Layout:
-    ///  - Bytes 0-1: `0xBE 0xDE` — the fixed magic cookie identifying a one-byte-header
-    ///    extension block (NOT the per-element ID - this is the generic extension
-    ///    header's "defined by profile" field, mandated by the RFC).
-    ///  - Bytes 2-3: length, in 32-bit words, of everything that follows (`0x00 0x04`
-    ///    = 4 words = 16 bytes: the 1-byte element header + 12-byte payload + 3 bytes
-    ///    of zero padding to reach the 4-byte boundary).
-    ///  - Byte 4: the one-byte per-element header - upper nibble = local ID
-    ///    (`kARKitRTPHeaderExtensionId` = 1 on the Mikan side), lower nibble =
-    ///    payload length - 1 (12 - 1 = 11 = 0xB), so `0x1B`.
-    ///  - Bytes 5-16: `frameSeq(4B) | captureTimestampUs(8B)`, big-endian.
-    ///  - Bytes 17-19: zero padding.
-    ///
-    /// A prior version of this function wrote `0x10 0x00 0x00 0x03` followed
-    /// directly by the 12-byte payload (16 bytes, no per-element header, no
-    /// padding) - missing the mandatory 0xBEDE cookie entirely, so GStreamer's RTP
-    /// extension demuxer on the Mikan side never recognized this as a valid
-    /// extension block at all (silently dropped, never even reaching Mikan's
-    /// frameSeq=1 lookup) - see MikanXR's
-    /// "no frameSeq RTP header extension meta was present" log.
-    private func makeExtensionPayload(frameSeq: UInt32, timestampUs: UInt64) -> [UInt8] {
+    ///  - Bytes 0-1: `0x10 0x00` — the two-byte-header form's fixed "defined by
+    ///    profile" value (RFC 5285 §4.3; appbits=0). NOT the same magic as the
+    ///    one-byte form's `0xBEDE` cookie - a receiver that only recognizes
+    ///    `0xBEDE` will not misparse this as a malformed one-byte block, since
+    ///    the two are numerically distinct.
+    ///  - Bytes 2-3: length, in 32-bit words, of everything that follows (`0x00
+    ///    0x1A` = 26 words = 104 bytes: the 2-byte element header + 100-byte
+    ///    pose payload + 2 bytes of zero padding to reach the 4-byte boundary).
+    ///  - Byte 4: element ID (`arkitRTPHeaderExtensionId` = 1, matches
+    ///    `kARKitRTPHeaderExtensionId` in Mikan's `ARKitRTPHeaderExtension.h`).
+    ///  - Byte 5: element length in bytes = 100 (unlike the one-byte form, the
+    ///    two-byte form's length byte is the literal byte count, not length-1).
+    ///  - Bytes 6-105: the 100-byte pose-bearing payload, big-endian - byte-exact
+    ///    mirror of `ARKitPoseInRTPPayload` in Mikan's `ARKitWireProtocol.h`:
+    ///    `frameSeq(4) | captureTimestampUs(8) | transform[16](64) |
+    ///    fx,fy,cx,cy(16) | imageWidth,imageHeight(8)`.
+    ///  - Bytes 106-107: zero padding.
+    private func makeExtensionPayload(frameSeq: UInt32, timestampUs: UInt64, pose: RTPPose?) -> [UInt8] {
         var payload = [UInt8]()
-        payload.append(0xBE)
-        payload.append(0xDE)
+        payload.append(0x10)
         payload.append(0x00)
-        payload.append(0x04)
+        payload.append(0x00)
+        payload.append(0x1A) // 26 words = 104 bytes
 
-        // Per-element one-byte header: ID=1 (upper nibble), length-1=11 (lower nibble).
-        payload.append(0x1B)
+        payload.append(arkitRTPHeaderExtensionId)
+        payload.append(100)
 
-        let seqBytes = withUnsafeBytes(of: frameSeq.bigEndian) { Array($0) }
-        payload.append(contentsOf: seqBytes)
+        appendBE(&payload, frameSeq)
+        appendBE(&payload, timestampUs)
 
-        let tsBytes = withUnsafeBytes(of: timestampUs.bigEndian) { Array($0) }
-        payload.append(contentsOf: tsBytes)
+        if let pose {
+            // Row-major on the wire; simd_float4x4 is column-major in memory - see
+            // elementRowCol()'s comment (relocated verbatim from
+            // PosePacketFramer.swift, the trusted/already-unit-tested transpose
+            // logic - not reimplemented, to avoid reintroducing the exact
+            // row/column-major bug this whole redesign is meant to avoid).
+            for row in 0..<4 {
+                for col in 0..<4 {
+                    appendBE(&payload, elementRowCol(row, col, pose.transform))
+                }
+            }
+            // intrinsics matrix layout:  [fx  0  cx]
+            //                            [0   fy cy]
+            //                            [0   0  1 ]
+            // Column-major storage: columns.0=(fx,0,0), columns.1=(0,fy,0), columns.2=(cx,cy,1)
+            appendBE(&payload, pose.intrinsics.columns.0.x) // fx
+            appendBE(&payload, pose.intrinsics.columns.1.y) // fy
+            appendBE(&payload, pose.intrinsics.columns.2.x) // cx
+            appendBE(&payload, pose.intrinsics.columns.2.y) // cy
+            appendBE(&payload, Float32(pose.imageResolution.width))
+            appendBE(&payload, Float32(pose.imageResolution.height))
+        } else {
+            // No pose was found for this frameSeq in StreamingSession's pending-pose
+            // side table (should be rare - see that type's eviction note). Emit a
+            // well-formed but zeroed pose rather than shrinking the extension, since
+            // the extension's size must stay constant per packet regardless of pose
+            // availability (see `extensionSize`'s own comment).
+            payload.append(contentsOf: [UInt8](repeating: 0, count: 22 * 4))
+        }
 
-        payload.append(contentsOf: [0x00, 0x00, 0x00])
+        payload.append(contentsOf: [0x00, 0x00])
 
         return payload
+    }
+
+    // MARK: - Pose payload big-endian helpers (relocated verbatim from
+    // PosePacketFramer.swift - see that file's own comment on why the transpose
+    // must not be reimplemented from scratch)
+
+    /// Access element at mathematical position [row, col] from simd_float4x4.
+    ///
+    /// simd_float4x4's subscript `m[a, b]` returns `columns[a][b]` — i.e. the
+    /// element at **row b, column a**.  To get the mathematical element at [row, col]
+    /// we must call `m[col, row]`.
+    private func elementRowCol(_ row: Int, _ col: Int, _ m: simd_float4x4) -> Float32 {
+        return m[col, row]
+    }
+
+    /// Append a UInt32 in big-endian byte order.
+    private func appendBE(_ buffer: inout [UInt8], _ value: UInt32) {
+        buffer.append(contentsOf: withUnsafeBytes(of: value.bigEndian) { Array($0) })
+    }
+
+    /// Append a UInt64 in big-endian byte order.
+    private func appendBE(_ buffer: inout [UInt8], _ value: UInt64) {
+        buffer.append(contentsOf: withUnsafeBytes(of: value.bigEndian) { Array($0) })
+    }
+
+    /// Append a Float32 in big-endian byte order.
+    /// Floats have no native endianness — we re-interpret the bit pattern as a UInt32,
+    /// swap to big-endian, then extract bytes via withUnsafeBytes (same approach
+    /// PosePacketFramer.swift's own writeBE(Float32) uses).
+    private func appendBE(_ buffer: inout [UInt8], _ value: Float32) {
+        buffer.append(contentsOf: withUnsafeBytes(of: value.bitPattern.bigEndian) { Array($0) })
     }
 
     // MARK: - FU-A helpers

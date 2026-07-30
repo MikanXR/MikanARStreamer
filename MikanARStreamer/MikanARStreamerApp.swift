@@ -6,7 +6,6 @@ import UIKit
 struct MikanARStreamerApp: App {
     @StateObject private var appState = AppState.shared
     @State private var lidarSupported: Bool = false
-    @State private var personSegmentationSupported: Bool = false
     @State private var hasChecked = false
 
     var body: some Scene {
@@ -27,11 +26,6 @@ struct MikanARStreamerApp: App {
                 // Note: supportsFrameSemantics may return false on simulators
                 // without LiDAR — this is expected and handled gracefully.
                 lidarSupported = ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth)
-                // Person-segmentation is an optional capability (A17-class devices). Unlike
-                // LiDAR it does NOT gate the app — the matte is simply unavailable when
-                // unsupported, matching the "ignored when the device doesn't support it"
-                // convention — so we only record the signal here.
-                personSegmentationSupported = ARWorldTrackingConfiguration.supportsFrameSemantics(.personSegmentation)
                 hasChecked = true
             }
             .onReceive(NotificationCenter.default.publisher(

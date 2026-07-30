@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """
-UDP stream listener for testing MikanARStreamer's three-channel output.
+UDP stream listener for testing MikanARStreamer's two-channel output.
 
-Binds to three UDP ports (basePort, basePort+1, basePort+2) and prints
-received datagrams with timing and size information. Run this on your Mac
-and point the app at 127.0.0.1 with the same basePort.
+Binds to two UDP ports (basePort, basePort+2) and prints received datagrams
+with timing and size information. Run this on your Mac and point the app at
+127.0.0.1 with the same basePort.
 
 Usage:
-    python3 test_udp_listener.py              # listens on 5004, 5005, 5006
-    python3 test_udp_listener.py --port 6000  # listens on 6000, 6001, 6002
+    python3 test_udp_listener.py              # listens on 5004, 5006
+    python3 test_udp_listener.py --port 6000  # listens on 6000, 6002
     python3 test_udp_listener.py --duration 10  # auto-exit after 10 seconds
 """
 
@@ -20,7 +20,7 @@ import time
 import sys
 
 MAGIC = 0xAD01
-TYPE_NAMES = {0: "UNKNOWN", 1: "DEPTH", 2: "POSE", 3: "VIDEO"}
+TYPE_NAMES = {0: "UNKNOWN", 2: "POSE", 3: "VIDEO"}
 
 # Per-port counters (protected by a lock).
 _lock = threading.Lock()
@@ -105,7 +105,6 @@ def print_summary():
             s = _stats[port]
             label = {
                 "video": "VIDEO",
-                "depth": "DEPTH",
                 "pose": "POSE",
             }.get(port, f"PORT_{port}")
             duration = s["last"] - s["first"] if s["packets"] > 1 else 0
@@ -139,7 +138,6 @@ def main():
 
     ports = [
         (base, "video"),
-        (base + 1, "depth"),
         (base + 2, "pose"),
     ]
 

@@ -101,9 +101,6 @@ final class H264EncoderTests: XCTestCase, @unchecked Sendable {
             frameSeq: 999,
             captureTimestampUs: 1_000_000,
             colorPixelBuffer: pixelBuffer,
-            depthPixelBuffer: nil,
-            confidencePixelBuffer: nil,
-            segmentationPixelBuffer: nil,
             transform: simd_float4x4(1),
             intrinsics: simd_float3x3(1),
             imageResolution: CGSize(width: 640, height: 480)
@@ -129,9 +126,6 @@ final class H264EncoderTests: XCTestCase, @unchecked Sendable {
             frameSeq: 1,
             captureTimestampUs: 1_000_000,
             colorPixelBuffer: pixelBuffer,
-            depthPixelBuffer: nil,
-            confidencePixelBuffer: nil,
-            segmentationPixelBuffer: nil,
             transform: simd_float4x4(1),
             intrinsics: simd_float3x3(1),
             imageResolution: CGSize(width: 640, height: 480)
@@ -169,9 +163,6 @@ final class H264EncoderTests: XCTestCase, @unchecked Sendable {
             frameSeq: 42,
             captureTimestampUs: 1_000_000,
             colorPixelBuffer: pixelBuffer,
-            depthPixelBuffer: nil,
-            confidencePixelBuffer: nil,
-            segmentationPixelBuffer: nil,
             transform: simd_float4x4(1),
             intrinsics: simd_float3x3(1),
             imageResolution: CGSize(width: 640, height: 480)
@@ -208,9 +199,6 @@ final class H264EncoderTests: XCTestCase, @unchecked Sendable {
                 frameSeq: seq,
                 captureTimestampUs: UInt64(seq) * 1_000_000,
                 colorPixelBuffer: pixelBuffer,
-                depthPixelBuffer: nil,
-                confidencePixelBuffer: nil,
-                segmentationPixelBuffer: nil,
                 transform: simd_float4x4(1),
                 intrinsics: simd_float3x3(1),
                 imageResolution: CGSize(width: 640, height: 480)
@@ -252,9 +240,6 @@ final class H264EncoderTests: XCTestCase, @unchecked Sendable {
                 frameSeq: seq,
                 captureTimestampUs: UInt64(seq) * 33_333,
                 colorPixelBuffer: pixelBuffer,
-                depthPixelBuffer: nil,
-                confidencePixelBuffer: nil,
-                segmentationPixelBuffer: nil,
                 transform: simd_float4x4(1),
                 intrinsics: simd_float3x3(1),
                 imageResolution: CGSize(width: 640, height: 480)
@@ -293,9 +278,6 @@ final class H264EncoderTests: XCTestCase, @unchecked Sendable {
             frameSeq: 777,
             captureTimestampUs: 5_000_000,
             colorPixelBuffer: pixelBuffer,
-            depthPixelBuffer: nil,
-            confidencePixelBuffer: nil,
-            segmentationPixelBuffer: nil,
             transform: simd_float4x4(1),
             intrinsics: simd_float3x3(1),
             imageResolution: CGSize(width: 1280, height: 720)
@@ -329,9 +311,6 @@ final class H264EncoderTests: XCTestCase, @unchecked Sendable {
             frameSeq: 1,
             captureTimestampUs: 12_345_678,
             colorPixelBuffer: pixelBuffer,
-            depthPixelBuffer: nil,
-            confidencePixelBuffer: nil,
-            segmentationPixelBuffer: nil,
             transform: simd_float4x4(1),
             intrinsics: simd_float3x3(1),
             imageResolution: CGSize(width: 640, height: 480)

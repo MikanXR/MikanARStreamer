@@ -10,51 +10,29 @@ import os
 public struct StreamingConfig: Sendable {
     /// Target host IP address or hostname.
     public var host: String
-    /// Base UDP port. Video → `basePort`, Depth → `basePort + 1`, Pose → `basePort + 2`,
-    /// Matte → `basePort + 3`.
+    /// Base UDP port. Video → `basePort`, Pose → `basePort + 2`.
     public var basePort: UInt16
     /// Target video bitrate in bits-per-second.
     public var bitrate: Int
     /// Target capture frame rate.
     public var fps: Int
-    /// Whether to capture and stream scene-depth data.
-    public var depthEnabled: Bool
-    /// Whether to include the per-pixel confidence plane in depth packets.
-    /// Ignored when ``depthEnabled`` is `false`. When `false`, depth packets carry a
-    /// trivial all-high-confidence placeholder plane (the wire format always includes
-    /// a confidence section), matching ``DepthPacketFramer``'s `nil`-confidence convention.
-    public var sendConfidence: Bool
-    /// Whether to capture and stream the person-segmentation matte (a 0/1 stencil) at its
-    /// native resolution on the dedicated matte channel (`basePort + 3`). The matte gates
-    /// depth upsampling at person silhouettes downstream (MikanXR). Silently a no-op when the
-    /// device doesn't support `.personSegmentation` (ARKit returns no segmentation buffer).
-    ///
-    /// Note: unlike depth/confidence, the matte no longer rides on the depth payload — it has
-    /// its own UDP channel, so it is NOT gated by ``depthEnabled``.
-    public var matteEnabled: Bool
 
     public init(
         host: String = "127.0.0.1",
         basePort: UInt16 = 5004,
         bitrate: Int = 6_000_000,
-        fps: Int = 30,
-        depthEnabled: Bool = true,
-        sendConfidence: Bool = true,
-        matteEnabled: Bool = false
+        fps: Int = 30
     ) {
         self.host = host
         self.basePort = basePort
         self.bitrate = bitrate
         self.fps = fps
-        self.depthEnabled = depthEnabled
-        self.sendConfidence = sendConfidence
-        self.matteEnabled = matteEnabled
     }
 }
 
 // MARK: - Session status
 
-/// Aggregate connection status derived from the four underlying streamers.
+/// Aggregate connection status derived from the underlying streamers.
 public enum SessionConnectionStatus: Sendable, Equatable {
     case connecting
     case ready
@@ -83,27 +61,21 @@ public struct StreamerStats: Sendable {
 }
 
 /// Lightweight stats snapshot, safe to publish to the main thread.
-/// Rolling values (`measuredFPS`, `videoBitrateBps`, `rvlCompressionRatio`) are
-/// sampled at ~2 Hz over the previous interval, not per-frame.
+/// Rolling values (`measuredFPS`, `videoBitrateBps`) are sampled at ~2 Hz over the
+/// previous interval, not per-frame.
 public struct SessionStats: Sendable {
     public var video: StreamerStats
-    public var depth: StreamerStats
     public var pose: StreamerStats
-    public var matte: StreamerStats
     public var framesCaptured: UInt64
     public var framesEncoded: UInt64
     /// Measured emission rate over the last sampling interval (frames/sec).
     public var measuredFPS: Double
     /// Estimated video send rate over the last sampling interval (bits/sec).
     public var videoBitrateBps: Double
-    /// RVL depth compression ratio (raw ÷ compressed); 0 when no depth this interval.
-    public var rvlCompressionRatio: Double
-    /// Cumulative count of frames where depth was requested but ARKit returned nil.
-    public var depthNilCount: UInt64
     /// Cumulative count of frames dropped because per-frame processing couldn't keep
     /// up (drop-if-busy backpressure). Expected to stay at/near 0 in healthy operation.
     public var framesDropped: UInt64
-    /// Cumulative count of failed UDP sends across all four channels.
+    /// Cumulative count of failed UDP sends across both channels.
     public var sendErrors: UInt64
 }
 
@@ -111,14 +83,14 @@ public struct SessionStats: Sendable {
 
 /// Orchestrates a full streaming session: capture → encode → packetize → send.
 ///
-/// Owns one ``ARCaptureController``, one ``H264Encoder``, four ``UDPStreamer``
-/// instances, and wires them together. Depth, pose, and matte packets are sent immediately
-/// on the capture thread; video packets are sent asynchronously when the encoder
-/// produces a frame.
+/// Owns one ``ARCaptureController``, one ``H264Encoder``, two ``UDPStreamer``
+/// instances, and wires them together. Pose packets are sent immediately on the
+/// capture thread; video packets are sent asynchronously when the encoder produces
+/// a frame.
 ///
-/// - Depth/pose packets for a `frameSeq` may arrive at Mikan *before* the
-///   corresponding (asynchronously encoded) video packets — Mikan correlates
-///   by `frameSeq` with a completion timeout, so arrival order doesn't matter.
+/// - Pose packets for a `frameSeq` may arrive at Mikan *before* the corresponding
+///   (asynchronously encoded) video packets — Mikan correlates by `frameSeq` with a
+///   completion timeout, so arrival order doesn't matter.
 /// - Stopping mid-encode flushes in-flight frames via `VTCompressionSessionCompleteFrames`
 ///   then invalidates the session.
 public final class StreamingSession: ObservableObject, @unchecked Sendable {
@@ -138,30 +110,28 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     private let packetizer = H264RTPPacketizer()
     // Recreated on each `start(config:)` to honor the config's host/basePort.
     private var videoStreamer: UDPStreamer
-    private var depthStreamer: UDPStreamer
     private var poseStreamer: UDPStreamer
-    private var matteStreamer: UDPStreamer
 
-    /// Per-streamer state tracker (indexed by port offset: 0=video, 1=depth, 2=pose, 3=matte).
+    /// Per-streamer state tracker (indexed by port offset: 0=video, 2=pose).
     /// Mutated on _statusQueue only.
     private var streamerStates: [Int: UDPStreamerState] = [:]
 
     /// Serial queue for recomputing aggregate status after a streamer state change.
     private let _statusQueue = DispatchQueue(label: "com.mikan.ARStreamer.SessionStatus")
 
-    /// Serial queue for per-frame processing (depth packing, RVL, matte resample, UDP
-    /// sends). Keeps that work off ARKit's capture-delegate thread — blocking there
-    /// throttles world tracking (ARKit's "resource constraints" warning). Frames are
-    /// dropped rather than queued when this is busy (see `enqueueFrame`), so at most one
-    /// frame's ARKit-owned pixel buffers are retained past the delegate callback.
+    /// Serial queue for per-frame processing (pose send). Keeps that work off ARKit's
+    /// capture-delegate thread — blocking there throttles world tracking (ARKit's
+    /// "resource constraints" warning). Frames are dropped rather than queued when
+    /// this is busy (see `enqueueFrame`), so at most one frame's ARKit-owned pixel
+    /// buffers are retained past the delegate callback.
     private let _frameQueue = DispatchQueue(label: "com.mikan.ARStreamer.FrameProcessing", qos: .userInitiated)
 
-    // `_framesCaptured`/`_framesEncoded`/`_rawDepthBytes`/`_compressedDepthBytes`/
-    // `_depthNilCount`/`_encoderInitialized`/`_config` below are written from at
-    // least three different threads (`_frameQueue` via `processFrame`, plus the
-    // ARKit capture-delegate thread itself via `enqueueFrame`; `H264Encoder`'s
-    // internal queue via `handleEncodedFrame`; and `_statusQueue` via
-    // `sampleStats`/`publishStats`), plus reset from the main thread in `start()`. `@unchecked Sendable` on this class only silences the
+    // `_framesCaptured`/`_framesEncoded`/`_encoderInitialized`/`_config` below are
+    // written from at least three different threads (`_frameQueue` via
+    // `processFrame`, plus the ARKit capture-delegate thread itself via
+    // `enqueueFrame`; `H264Encoder`'s internal queue via `handleEncodedFrame`; and
+    // `_statusQueue` via `sampleStats`/`publishStats`), plus reset from the main
+    // thread in `start()`. `@unchecked Sendable` on this class only silences the
     // compiler's Sendable check — it does not make these accesses safe on its own,
     // so every access to a field below goes through `_stateLock` (same pattern as
     // `ARCaptureController`'s `stateLock`).
@@ -171,21 +141,28 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     private var _framesCaptured: UInt64 = 0
     /// Monotonic encode counter for stats. Guarded by `_stateLock`.
     private var _framesEncoded: UInt64 = 0
-    /// Cumulative raw (uncompressed) depth bytes seen — for the RVL ratio. Guarded by `_stateLock`.
-    private var _rawDepthBytes: UInt64 = 0
-    /// Cumulative RVL-compressed depth bytes produced — for the RVL ratio. Guarded by `_stateLock`.
-    private var _compressedDepthBytes: UInt64 = 0
-    /// Cumulative count of frames where depth was requested but ARKit returned nil. Guarded by `_stateLock`.
-    private var _depthNilCount: UInt64 = 0
     /// True while a frame is being processed on `_frameQueue`; drives the drop-if-busy
     /// backpressure in `enqueueFrame`. Guarded by `_stateLock`.
     private var _frameProcessingBusy: Bool = false
     /// Cumulative count of frames dropped because processing was still busy. Guarded by `_stateLock`.
     private var _framesDropped: UInt64 = 0
-    /// One-shot guard so we log the native matte resolution only once per session
-    /// (diagnostic: confirms the true resolution of ARKit's segmentation buffer).
-    /// Guarded by `_stateLock`.
-    private var _matteDimsLogged: Bool = false
+
+    /// Pending per-frame pose, keyed by frameSeq - bridges `processFrame`'s
+    /// synchronous pose capture across `VTCompressionSession`'s async encode
+    /// boundary to `handleEncodedFrame`, which only receives `frameSeq` back
+    /// (smuggled via refcon - see `H264Encoder`). Written in `processFrame`,
+    /// drained (removed) in `handleEncodedFrame` once consumed. Guarded by
+    /// `_stateLock` like every other cross-thread field here.
+    ///
+    /// Bounded to `kMaxPendingPoses` entries via FIFO eviction (`_pendingPoseOrder`
+    /// tracks insertion order) - a frame submitted to the encoder that's later
+    /// dropped internally (e.g. a mid-flight session recreation on a dimension
+    /// change) would otherwise leak one entry forever. `enqueueFrame`'s own
+    /// drop-if-busy backpressure never reaches this table at all (it drops before
+    /// `processFrame` runs), so this only guards the rarer post-submission drop.
+    private var _pendingPoses: [UInt32: RTPPose] = [:]
+    private var _pendingPoseOrder: [UInt32] = []
+    private let kMaxPendingPoses = 30
 
     // MARK: - Rolling-stats sampling (owned by _statusQueue via the timer)
 
@@ -195,20 +172,10 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     private var _lastStatsTime: CFTimeInterval = 0
     private var _lastFramesCaptured: UInt64 = 0
     private var _lastVideoBytes: UInt64 = 0
-    private var _lastRawDepthBytes: UInt64 = 0
-    private var _lastCompressedDepthBytes: UInt64 = 0
 
     /// Current streaming config (nil when stopped). Guarded by `_stateLock` — written
     /// on the main thread in `start()`, read on `_frameQueue` in `processFrame`.
     private var _config: StreamingConfig?
-
-    /// Pending request for the next real-data RVL test-vector capture (ticket A9
-    /// follow-up - see `RVLTestVectorExporter`), or nil. One-shot: set from the main
-    /// thread by `captureNextDepthFrameAsTestVector`, consumed and cleared on
-    /// `_frameQueue` in `processFrame` the next time a depth buffer arrives -
-    /// guarded by `_stateLock` like `_config` above, for the same cross-thread reason
-    /// (the callback closure crosses threads too, not just the description).
-    private var _pendingTestVectorCapture: (description: String, onCaptured: (Result<String, Error>) -> Void)?
 
     /// Whether the session is currently running. Only ever read/written from the main
     /// thread (`start()`/`stop()`), so unlike the fields above this needs no lock.
@@ -221,21 +188,15 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     ///   for the configured endpoint each time a session starts.
     public init(host: String = "127.0.0.1", basePort: UInt16 = 5004) {
         self.videoStreamer = UDPStreamer(host: host, port: basePort)
-        self.depthStreamer = UDPStreamer(host: host, port: basePort &+ 1)
         self.poseStreamer = UDPStreamer(host: host, port: basePort &+ 2)
-        self.matteStreamer = UDPStreamer(host: host, port: basePort &+ 3)
 
         self.stats = SessionStats(
             video: StreamerStats(packetsSent: 0, bytesSent: 0, sendErrors: 0, state: .connecting, port: basePort),
-            depth: StreamerStats(packetsSent: 0, bytesSent: 0, sendErrors: 0, state: .connecting, port: basePort &+ 1),
             pose: StreamerStats(packetsSent: 0, bytesSent: 0, sendErrors: 0, state: .connecting, port: basePort &+ 2),
-            matte: StreamerStats(packetsSent: 0, bytesSent: 0, sendErrors: 0, state: .connecting, port: basePort &+ 3),
             framesCaptured: 0,
             framesEncoded: 0,
             measuredFPS: 0,
             videoBitrateBps: 0,
-            rvlCompressionRatio: 0,
-            depthNilCount: 0,
             framesDropped: 0,
             sendErrors: 0
         )
@@ -259,27 +220,21 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         _config = config
         _framesCaptured = 0
         _framesEncoded = 0
-        _rawDepthBytes = 0
-        _compressedDepthBytes = 0
-        _depthNilCount = 0
         _frameProcessingBusy = false
         _framesDropped = 0
-        _matteDimsLogged = false
+        _pendingPoses.removeAll()
+        _pendingPoseOrder.removeAll()
         // The encoder session is torn down on stop(); force it to be recreated on the
         // first frame of this session so that stop()/start() can be cycled repeatedly.
         _encoderInitialized = false
         os_unfair_lock_unlock(&_stateLock)
 
-        streamerStates = [0: .connecting, 1: .connecting, 2: .connecting, 3: .connecting]
+        streamerStates = [0: .connecting, 2: .connecting]
 
         // (Re)create the UDP streamers for this session's configured endpoint.
         recreateStreamers(host: config.host, basePort: config.basePort)
 
-        // Apply capture settings. Depth/matte flags are set synchronously (not via the
-        // async property setters) so start()'s initial AR configuration actually includes
-        // them - otherwise the matte, which defaults off, is silently never requested.
         captureController.targetFPS = Double(config.fps)
-        captureController.setCaptureFlags(enableDepth: config.depthEnabled, enableMatte: config.matteEnabled)
 
         // Create the H.264 encoder session. We don't know the pixel dimensions yet
         // (they come from the first AR frame), so we lazily create it on first frame.
@@ -288,11 +243,9 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
             self?.handleEncodedFrame(encoded)
         }
 
-        // Start the four UDP connections.
+        // Start the two UDP connections.
         videoStreamer.start()
-        depthStreamer.start()
         poseStreamer.start()
-        matteStreamer.start()
 
         // Wire the frame-captured callback. This runs on ARKit's capture-delegate
         // thread, so it only hands off to `_frameQueue` and returns immediately.
@@ -326,22 +279,14 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
 
         // Cancel all UDP connections.
         videoStreamer.stop()
-        depthStreamer.stop()
         poseStreamer.stop()
-        matteStreamer.stop()
+
+        os_unfair_lock_lock(&_stateLock)
+        _pendingPoses.removeAll()
+        _pendingPoseOrder.removeAll()
+        os_unfair_lock_unlock(&_stateLock)
 
         connectionStatus = .stopped
-    }
-
-    /// Requests that the next depth frame be captured as a real-data RVL test
-    /// vector (ticket A9 follow-up - see `RVLTestVectorExporter`). One-shot: the
-    /// request is cleared after the next frame with a depth buffer, regardless of
-    /// outcome, so a stuck/degraded-tracking frame can't leave it pending forever.
-    /// `onCaptured` is called on the main thread with the result.
-    public func captureNextDepthFrameAsTestVector(description: String, onCaptured: @escaping (Result<String, Error>) -> Void) {
-        os_unfair_lock_lock(&_stateLock)
-        _pendingTestVectorCapture = (description, onCaptured)
-        os_unfair_lock_unlock(&_stateLock)
     }
 
     /// Return the underlying ARSession for overlay views.
@@ -357,8 +302,6 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
 
         os_unfair_lock_lock(&_stateLock)
         _lastFramesCaptured = _framesCaptured
-        _lastRawDepthBytes = _rawDepthBytes
-        _lastCompressedDepthBytes = _compressedDepthBytes
         os_unfair_lock_unlock(&_stateLock)
 
         _lastStatsTime = CACurrentMediaTime()
@@ -385,47 +328,27 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
 
         os_unfair_lock_lock(&_stateLock)
         let framesNow = _framesCaptured
-        let rawNow = _rawDepthBytes
-        let compNow = _compressedDepthBytes
         os_unfair_lock_unlock(&_stateLock)
         let videoBytesNow = videoStreamer.bytesSent
 
         let fps = Double(framesNow &- _lastFramesCaptured) / dt
         let bitrate = Double(videoBytesNow &- _lastVideoBytes) * 8.0 / dt
 
-        // Prefer the ratio over this interval; fall back to the cumulative ratio when
-        // no depth arrived this tick so the overlay doesn't flicker to zero.
-        let rawDelta = rawNow &- _lastRawDepthBytes
-        let compDelta = compNow &- _lastCompressedDepthBytes
-        let ratio: Double
-        if compDelta > 0 {
-            ratio = Double(rawDelta) / Double(compDelta)
-        } else if compNow > 0 {
-            ratio = Double(rawNow) / Double(compNow)
-        } else {
-            ratio = 0
-        }
-
         _lastStatsTime = now
         _lastFramesCaptured = framesNow
         _lastVideoBytes = videoBytesNow
-        _lastRawDepthBytes = rawNow
-        _lastCompressedDepthBytes = compNow
 
-        publishStats(measuredFPS: fps, videoBitrateBps: bitrate, rvlRatio: ratio)
+        publishStats(measuredFPS: fps, videoBitrateBps: bitrate)
     }
 
     /// Build a `SessionStats` snapshot from current counters and publish on main.
-    private func publishStats(measuredFPS: Double, videoBitrateBps: Double, rvlRatio: Double) {
+    private func publishStats(measuredFPS: Double, videoBitrateBps: Double) {
         let videoErrors = videoStreamer.sendErrors
-        let depthErrors = depthStreamer.sendErrors
         let poseErrors = poseStreamer.sendErrors
-        let matteErrors = matteStreamer.sendErrors
 
         os_unfair_lock_lock(&_stateLock)
         let framesCaptured = _framesCaptured
         let framesEncoded = _framesEncoded
-        let depthNilCount = _depthNilCount
         let framesDropped = _framesDropped
         os_unfair_lock_unlock(&_stateLock)
 
@@ -437,13 +360,6 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
                 state: videoStreamer.state,
                 port: videoStreamer.port
             ),
-            depth: StreamerStats(
-                packetsSent: depthStreamer.packetsSent,
-                bytesSent: depthStreamer.bytesSent,
-                sendErrors: depthErrors,
-                state: depthStreamer.state,
-                port: depthStreamer.port
-            ),
             pose: StreamerStats(
                 packetsSent: poseStreamer.packetsSent,
                 bytesSent: poseStreamer.bytesSent,
@@ -451,21 +367,12 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
                 state: poseStreamer.state,
                 port: poseStreamer.port
             ),
-            matte: StreamerStats(
-                packetsSent: matteStreamer.packetsSent,
-                bytesSent: matteStreamer.bytesSent,
-                sendErrors: matteErrors,
-                state: matteStreamer.state,
-                port: matteStreamer.port
-            ),
             framesCaptured: framesCaptured,
             framesEncoded: framesEncoded,
             measuredFPS: measuredFPS,
             videoBitrateBps: videoBitrateBps,
-            rvlCompressionRatio: rvlRatio,
-            depthNilCount: depthNilCount,
             framesDropped: framesDropped,
-            sendErrors: videoErrors &+ depthErrors &+ poseErrors &+ matteErrors
+            sendErrors: videoErrors &+ poseErrors
         )
 
         DispatchQueue.main.async { [weak self] in
@@ -499,7 +406,7 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         }
     }
 
-    /// Processes one throttled frame: encode submit, depth packing/send, pose send.
+    /// Processes one throttled frame: encode submit, pose send.
     /// Runs on `_frameQueue` (never the ARKit capture thread) via `enqueueFrame`.
     private func processFrame(_ frame: CapturedFrame) {
         os_unfair_lock_lock(&_stateLock)
@@ -520,85 +427,23 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
             encoder.start(width: width, height: height, bitrate: config.bitrate, fps: config.fps)
         }
 
+        // --- Stash this frame's pose for handleEncodedFrame to attach to the
+        // outgoing RTP packets - VTCompressionSession's refcon boundary only
+        // carries frameSeq through, not the pose itself (see H264Encoder). Must
+        // happen before encoder.encode(frame:) so the entry exists by the time
+        // the (possibly very fast) encoder callback fires. ---
+        let pose = RTPPose(transform: frame.transform, intrinsics: frame.intrinsics, imageResolution: frame.imageResolution)
+        os_unfair_lock_lock(&_stateLock)
+        _pendingPoses[frame.frameSeq] = pose
+        _pendingPoseOrder.append(frame.frameSeq)
+        if _pendingPoseOrder.count > kMaxPendingPoses {
+            let evicted = _pendingPoseOrder.removeFirst()
+            _pendingPoses.removeValue(forKey: evicted)
+        }
+        os_unfair_lock_unlock(&_stateLock)
+
         // --- Video channel: submit to H264 encoder ---
         encoder.encode(frame: frame)
-
-        // --- Depth channel (immediate, no encoder dependency) ---
-        if config.depthEnabled {
-            if let depthBuffer = frame.depthPixelBuffer {
-                // Fulfill a pending test-vector capture request (ticket A9 follow-up),
-                // if any, using this frame's real depth data.
-                os_unfair_lock_lock(&_stateLock)
-                let pendingCapture = _pendingTestVectorCapture
-                _pendingTestVectorCapture = nil
-                os_unfair_lock_unlock(&_stateLock)
-                if let pendingCapture {
-                    do {
-                        try RVLTestVectorExporter.capture(description: pendingCapture.description, depthPixelBuffer: depthBuffer)
-                        let path = RVLTestVectorExporter.exportedFilePath
-                        DispatchQueue.main.async { pendingCapture.onCaptured(.success(path)) }
-                    } catch {
-                        DispatchQueue.main.async { pendingCapture.onCaptured(.failure(error)) }
-                    }
-                }
-
-                // Pass nil when confidence streaming is off — DepthPacketFramer substitutes
-                // an all-high-confidence placeholder rather than the captured plane.
-                let confidenceBuffer = config.sendConfidence ? frame.confidencePixelBuffer : nil
-                // The matte no longer rides on the depth payload — it is streamed at native
-                // resolution on its own channel (see the matte block below). The depth payload's
-                // matte section therefore stays empty (matteLen == 0).
-                let result = DepthPacketFramer.buildDepthPacketsWithStats(
-                    frameSeq: frame.frameSeq,
-                    timestampUs: frame.captureTimestampUs,
-                    depthPixelBuffer: depthBuffer,
-                    confidencePixelBuffer: confidenceBuffer
-                )
-                os_unfair_lock_lock(&_stateLock)
-                _rawDepthBytes &+= UInt64(result.rawDepthBytes)
-                _compressedDepthBytes &+= UInt64(result.compressedDepthBytes)
-                os_unfair_lock_unlock(&_stateLock)
-                for packet in result.packets {
-                    depthStreamer.send(packet)
-                }
-            } else {
-                // Depth was requested but ARKit returned nil this frame (e.g. degraded
-                // tracking) — count it rather than reusing a stale buffer.
-                os_unfair_lock_lock(&_stateLock)
-                _depthNilCount &+= 1
-                os_unfair_lock_unlock(&_stateLock)
-            }
-        }
-
-        // --- Matte channel (immediate, own channel at basePort+3, native resolution) ---
-        // Independent of depthEnabled: the matte is streamed on its own UDP channel and is
-        // no longer piggybacked on the depth payload. No-op when the device provided no
-        // segmentation buffer this frame (e.g. .personSegmentation unsupported/unavailable).
-        if config.matteEnabled, let matteBuffer = frame.segmentationPixelBuffer {
-            // One-shot diagnostic: log the segmentation buffer's TRUE native resolution.
-            // ARKit's `.personSegmentation` stencil is often only 256x192 (the depth grid),
-            // so "native" may already be low-res — which looks pixelated once upscaled on
-            // the client. This line confirms the actual source resolution per device.
-            os_unfair_lock_lock(&_stateLock)
-            let shouldLogMatteDims = !_matteDimsLogged
-            if shouldLogMatteDims { _matteDimsLogged = true }
-            os_unfair_lock_unlock(&_stateLock)
-            if shouldLogMatteDims {
-                let mw = CVPixelBufferGetWidth(matteBuffer)
-                let mh = CVPixelBufferGetHeight(matteBuffer)
-                let dw = frame.depthPixelBuffer.map { CVPixelBufferGetWidth($0) } ?? 0
-                let dh = frame.depthPixelBuffer.map { CVPixelBufferGetHeight($0) } ?? 0
-                print("[StreamingSession] Native matte resolution: \(mw)x\(mh) (depth grid: \(dw)x\(dh))")
-            }
-            let mattePackets = MattePacketFramer.buildMattePackets(
-                frameSeq: frame.frameSeq,
-                timestampUs: frame.captureTimestampUs,
-                mattePixelBuffer: matteBuffer
-            )
-            for packet in mattePackets {
-                matteStreamer.send(packet)
-            }
-        }
 
         // --- Pose channel (always sent, immediate) ---
         let posePacket = PosePacketFramer.buildPosePacket(
@@ -619,9 +464,13 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     private func handleEncodedFrame(_ encoded: EncodedFrame) {
         os_unfair_lock_lock(&_stateLock)
         _framesEncoded &+= 1
+        let pose = _pendingPoses.removeValue(forKey: encoded.frameSeq)
+        if pose != nil, let index = _pendingPoseOrder.firstIndex(of: encoded.frameSeq) {
+            _pendingPoseOrder.remove(at: index)
+        }
         os_unfair_lock_unlock(&_stateLock)
 
-        let rtpPackets = packetizer.packetize(encoded)
+        let rtpPackets = packetizer.packetize(encoded, pose: pose)
         for rtpPacket in rtpPackets {
             videoStreamer.send(rtpPacket)
         }
@@ -637,19 +486,15 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
 
     // MARK: - Streamer lifecycle
 
-    /// Tear down and recreate the four UDP streamers bound to the given endpoint,
+    /// Tear down and recreate the two UDP streamers bound to the given endpoint,
     /// then re-wire their state-change callbacks. Called from ``start(config:)`` so
     /// the config's `host`/`basePort` take effect (streamers can't be re-pointed in place).
     private func recreateStreamers(host: String, basePort: UInt16) {
         videoStreamer.stop()
-        depthStreamer.stop()
         poseStreamer.stop()
-        matteStreamer.stop()
 
         videoStreamer = UDPStreamer(host: host, port: basePort)
-        depthStreamer = UDPStreamer(host: host, port: basePort &+ 1)
         poseStreamer = UDPStreamer(host: host, port: basePort &+ 2)
-        matteStreamer = UDPStreamer(host: host, port: basePort &+ 3)
 
         setupStreamerCallbacks()
     }
@@ -661,14 +506,8 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         videoStreamer.stateChanged = { [weak self] state in
             self?.onStreamerStateChange(portOffset: 0, state: state)
         }
-        depthStreamer.stateChanged = { [weak self] state in
-            self?.onStreamerStateChange(portOffset: 1, state: state)
-        }
         poseStreamer.stateChanged = { [weak self] state in
             self?.onStreamerStateChange(portOffset: 2, state: state)
-        }
-        matteStreamer.stateChanged = { [weak self] state in
-            self?.onStreamerStateChange(portOffset: 3, state: state)
         }
     }
 
@@ -687,7 +526,7 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         }
     }
 
-    /// Recompute aggregate status from the four streamer states. Called on _statusQueue.
+    /// Recompute aggregate status from the streamer states. Called on _statusQueue.
     private func updateConnectionStatus() {
         let states = streamerStates
 
@@ -701,7 +540,7 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
             return
         }
 
-        if states[0] == .ready, states[1] == .ready, states[2] == .ready, states[3] == .ready {
+        if states[0] == .ready, states[2] == .ready {
             publishStatus(.ready)
             return
         }

@@ -1,6 +1,7 @@
 import XCTest
 import CoreMedia
 import VideoToolbox
+import simd
 
 final class H264RTPPacketizerTests: XCTestCase {
 
@@ -15,6 +16,16 @@ final class H264RTPPacketizerTests: XCTestCase {
     private static let testPPS: [UInt8] = [
         0x28, 0xFE, 0x09, 0x88
     ]
+
+    // Fixed extension overhead this test file needs to reason about (mirrors
+    // H264RTPPacketizer's own private `rtpHeaderSize`/`extensionSize` - those are
+    // file-private to the packetizer's own file, so duplicated here; keep in sync
+    // if either changes). Extension layout: RTP header(12) + generic ext header
+    // profile+length(4) + element ID+length(2) + 100-byte pose payload + 2 bytes
+    // padding = 12 + 108 = 120 bytes before NAL data begins.
+    private static let rtpHeaderSize = 12
+    private static let extensionSize = 108
+    private static let payloadStartOffset = rtpHeaderSize + extensionSize
 
     private static func avccLengthPrefix(for nalData: [UInt8]) -> [UInt8] {
         let length = UInt32(nalData.count).bigEndian
@@ -182,29 +193,58 @@ final class H264RTPPacketizerTests: XCTestCase {
         return (version, padding, hasExtension, cc, pt, seq, ts, ssrc)
     }
 
-    /// Parses a real RFC 5285 §4.2 one-byte-header extension block: `0xBEDE` magic
-    /// cookie + 32-bit-word length, then a single one-byte element header
-    /// (ID<<4 | length-1) followed by the payload - independent of
-    /// H264RTPPacketizer's own implementation, so this actually catches wire-format
-    /// bugs instead of just mirroring them.
-    private func parseRTPExtension(_ packet: Data) -> (frameSeq: UInt32, timestampUs: UInt64)? {
-        guard packet.count >= 32 else { return nil }
-        guard packet[12] == 0xBE, packet[13] == 0xDE else { return nil }
+    /// Parses a real RFC 5285 §4.3 two-byte-header extension block: `0x1000`
+    /// profile + 32-bit-word length, then a single two-byte element header
+    /// (ID, length-in-bytes) followed by the 100-byte pose payload - independent
+    /// of H264RTPPacketizer's own implementation, so this actually catches
+    /// wire-format bugs instead of just mirroring them.
+    private func parseRTPExtension(_ packet: Data) -> (
+        frameSeq: UInt32, timestampUs: UInt64, transform: [Float32],
+        fx: Float32, fy: Float32, cx: Float32, cy: Float32,
+        imageWidth: Float32, imageHeight: Float32
+    )? {
+        guard packet.count >= Self.payloadStartOffset else { return nil }
+        guard packet[12] == 0x10, packet[13] == 0x00 else { return nil }
         let length = UInt16(packet[14]) << 8 | UInt16(packet[15])
-        guard length == 4 else { return nil }
+        guard length == 26 else { return nil }
 
-        let elementHeader = packet[16]
-        let localID = (elementHeader >> 4) & 0x0F
-        let elementLength = Int(elementHeader & 0x0F) + 1
-        guard localID == 1, elementLength == 12 else { return nil }
+        let elementID = packet[16]
+        let elementLength = Int(packet[17])
+        guard elementID == 1, elementLength == 100 else { return nil }
 
-        let frameSeq = UInt32(packet[17]) << 24 | UInt32(packet[18]) << 16 | UInt32(packet[19]) << 8 | UInt32(packet[20])
-        let timestampUs = UInt64(packet[21]) << 56 | UInt64(packet[22]) << 48 | UInt64(packet[23]) << 40 | UInt64(packet[24]) << 32 | UInt64(packet[25]) << 24 | UInt64(packet[26]) << 16 | UInt64(packet[27]) << 8 | UInt64(packet[28])
-        return (frameSeq, timestampUs)
+        var offset = 18
+        func readU32() -> UInt32 {
+            let v = UInt32(packet[offset]) << 24 | UInt32(packet[offset + 1]) << 16
+                | UInt32(packet[offset + 2]) << 8 | UInt32(packet[offset + 3])
+            offset += 4
+            return v
+        }
+        func readU64() -> UInt64 {
+            var v: UInt64 = 0
+            for i in 0..<8 { v = (v << 8) | UInt64(packet[offset + i]) }
+            offset += 8
+            return v
+        }
+        func readF32() -> Float32 {
+            Float32(bitPattern: readU32())
+        }
+
+        let frameSeq = readU32()
+        let timestampUs = readU64()
+        var transform = [Float32]()
+        for _ in 0..<16 { transform.append(readF32()) }
+        let fx = readF32()
+        let fy = readF32()
+        let cx = readF32()
+        let cy = readF32()
+        let imageWidth = readF32()
+        let imageHeight = readF32()
+
+        return (frameSeq, timestampUs, transform, fx, fy, cx, cy, imageWidth, imageHeight)
     }
 
     private func rtpPayload(from packet: Data) -> Data {
-        return Data(packet[32...])
+        return Data(packet[Self.payloadStartOffset...])
     }
 
     // MARK: - Tests
@@ -216,7 +256,7 @@ final class H264RTPPacketizerTests: XCTestCase {
         let (frame, holder) = makeEncodedFrame(avccData: avcc, isKeyFrame: false)
         _ = holder
 
-        let packets = packetizer.packetize(frame)
+        let packets = packetizer.packetize(frame, pose: nil)
         XCTAssertEqual(packets.count, 1)
 
         let header = parseRTPHeader(packets[0])
@@ -241,7 +281,7 @@ final class H264RTPPacketizerTests: XCTestCase {
         let (frame, holder) = makeEncodedFrame(avccData: avcc, isKeyFrame: false)
         _ = holder
 
-        let packets = packetizer.packetize(frame)
+        let packets = packetizer.packetize(frame, pose: nil)
         XCTAssertEqual(packets.count, 1)
         XCTAssertTrue((packets[0][1] & 0x80) != 0, "Marker bit must be set")
     }
@@ -254,7 +294,7 @@ final class H264RTPPacketizerTests: XCTestCase {
         let (frame, holder) = makeEncodedFrame(avccData: avcc, isKeyFrame: false)
         _ = holder
 
-        let packets = packetizer.packetize(frame)
+        let packets = packetizer.packetize(frame, pose: nil)
         XCTAssertEqual(packets.count, 2)
         XCTAssertFalse((packets[0][1] & 0x80) != 0)
         XCTAssertTrue((packets[1][1] & 0x80) != 0)
@@ -269,7 +309,7 @@ final class H264RTPPacketizerTests: XCTestCase {
         for i in 0..<3 {
             let (frame, holder) = makeEncodedFrame(avccData: avcc, frameSeq: UInt32(i), timestampUs: UInt64(i) * 1_000_000, isKeyFrame: false)
             _ = holder
-            let packets = packetizer.packetize(frame)
+            let packets = packetizer.packetize(frame, pose: nil)
             seqNumbers.append(parseRTPHeader(packets[0]).sequenceNumber)
         }
         for i in 1..<seqNumbers.count {
@@ -284,7 +324,7 @@ final class H264RTPPacketizerTests: XCTestCase {
         let (frame, holder) = makeEncodedFrame(avccData: avcc, frameSeq: 42, timestampUs: 1_000_000, isKeyFrame: false)
         _ = holder
 
-        let packets = packetizer.packetize(frame)
+        let packets = packetizer.packetize(frame, pose: nil)
         XCTAssertEqual(parseRTPHeader(packets[0]).timestamp, 90_000_000)
     }
 
@@ -295,14 +335,104 @@ final class H264RTPPacketizerTests: XCTestCase {
         let (frame, holder) = makeEncodedFrame(avccData: avcc, frameSeq: 0xDEAD_BEEF, timestampUs: 0x1234_5678_9ABC_DEF0, isKeyFrame: false)
         _ = holder
 
-        let packets = packetizer.packetize(frame)
+        let packets = packetizer.packetize(frame, pose: nil)
         let ext = parseRTPExtension(packets[0])
         XCTAssertEqual(ext?.frameSeq, 0xDEAD_BEEF)
         XCTAssertEqual(ext?.timestampUs, 0x1234_5678_9ABC_DEF0)
     }
 
+    /// Cross-repo byte-exactness check (Phase 4 of the pose-in-RTP migration):
+    /// must produce the exact same 100-byte pose payload that MikanXR's
+    /// `arkit_wire_protocol_test_swift_pose_in_rtp_crosscheck` asserts against.
+    /// The literal below was generated by MikanXR's own
+    /// `writeARKitPoseInRTPPayload()` (not hand-computed - IEEE-754 float byte
+    /// patterns are exactly the kind of thing that's easy to get subtly wrong by
+    /// hand) and copied verbatim into both tests. If either side's row/col
+    /// transpose or endianness logic disagrees, one of the two tests fails.
+    func testPoseInRTPPayloadCrossCheckFixture() {
+        let packetizer = H264RTPPacketizer()
+        let nalData: [UInt8] = [0x01]
+        let avcc = Self.avccLengthPrefix(for: nalData)
+        let (frame, holder) = makeEncodedFrame(avccData: avcc, frameSeq: 777, timestampUs: 123456789, isKeyFrame: false)
+        _ = holder
+
+        // Row-major camera-to-world translation of (10, 20, 30), identity
+        // rotation - chosen specifically so the row/col transpose is trivially
+        // eyeballable (translation values land in the last column of each row)
+        // rather than needing a non-trivial matrix to catch a transpose bug.
+        // simd_float4x4's memberwise column initializer: columns.N[row] is the
+        // mathematical element at [row, col=N].
+        let transform = simd_float4x4(
+            SIMD4<Float>(1, 0, 0, 0),
+            SIMD4<Float>(0, 1, 0, 0),
+            SIMD4<Float>(0, 0, 1, 0),
+            SIMD4<Float>(10, 20, 30, 1)
+        )
+        let intrinsics = simd_float3x3(
+            SIMD3<Float>(1000, 0, 0),
+            SIMD3<Float>(0, 1000, 0),
+            SIMD3<Float>(640, 360, 1)
+        )
+        let pose = RTPPose(transform: transform, intrinsics: intrinsics, imageResolution: CGSize(width: 1280, height: 720))
+
+        let packets = packetizer.packetize(frame, pose: pose)
+        XCTAssertEqual(packets.count, 1)
+
+        let posePayload = Array(packets[0][18..<118])
+        let expectedBytes: [UInt8] = [
+            0x00, 0x00, 0x03, 0x09, 0x00, 0x00, 0x00, 0x00,
+            0x07, 0x5B, 0xCD, 0x15, 0x3F, 0x80, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x41, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x3F, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x41, 0xA0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x3F, 0x80, 0x00, 0x00,
+            0x41, 0xF0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x3F, 0x80, 0x00, 0x00, 0x44, 0x7A, 0x00, 0x00,
+            0x44, 0x7A, 0x00, 0x00, 0x44, 0x20, 0x00, 0x00,
+            0x43, 0xB4, 0x00, 0x00, 0x44, 0xA0, 0x00, 0x00,
+            0x44, 0x34, 0x00, 0x00,
+        ]
+        XCTAssertEqual(posePayload, expectedBytes)
+
+        // Cross-check via the independent parser too, not just the raw bytes.
+        let ext = parseRTPExtension(packets[0])
+        XCTAssertEqual(ext?.frameSeq, 777)
+        XCTAssertEqual(ext?.timestampUs, 123456789)
+        XCTAssertEqual(ext?.transform, [1, 0, 0, 10, 0, 1, 0, 20, 0, 0, 1, 30, 0, 0, 0, 1])
+        XCTAssertEqual(ext?.fx, 1000)
+        XCTAssertEqual(ext?.fy, 1000)
+        XCTAssertEqual(ext?.cx, 640)
+        XCTAssertEqual(ext?.cy, 360)
+        XCTAssertEqual(ext?.imageWidth, 1280)
+        XCTAssertEqual(ext?.imageHeight, 720)
+    }
+
+    func testMissingPoseProducesZeroedPayloadNotSmallerExtension() {
+        let packetizer = H264RTPPacketizer()
+        let nalData: [UInt8] = [0x01]
+        let avcc = Self.avccLengthPrefix(for: nalData)
+        let (frame, holder) = makeEncodedFrame(avccData: avcc, frameSeq: 5, timestampUs: 9, isKeyFrame: false)
+        _ = holder
+
+        let packets = packetizer.packetize(frame, pose: nil)
+        XCTAssertEqual(packets.count, 1)
+        // Extension must still be the full 108 bytes even with no pose supplied.
+        XCTAssertEqual(rtpPayload(from: packets[0]).first, nalData.first)
+        let ext = parseRTPExtension(packets[0])
+        XCTAssertEqual(ext?.frameSeq, 5)
+        XCTAssertEqual(ext?.timestampUs, 9)
+        XCTAssertEqual(ext?.transform, [Float32](repeating: 0, count: 16))
+        XCTAssertEqual(ext?.fx, 0)
+        XCTAssertEqual(ext?.imageWidth, 0)
+    }
+
     func testFUAFragmentation() {
-        let packetizer = H264RTPPacketizer(maxPayloadSize: 100)
+        // maxPayloadSize must comfortably exceed rtpHeaderSize+extensionSize
+        // (120) for FU-A fragmentation to be able to carry any payload bytes at
+        // all - see H264RTPPacketizer's own fragSize computation.
+        let packetizer = H264RTPPacketizer(maxPayloadSize: 200)
         var nalData = [UInt8]()
         nalData.append(0x65)
         nalData.append(contentsOf: [UInt8](repeating: 0xAB, count: 200))
@@ -310,7 +440,7 @@ final class H264RTPPacketizerTests: XCTestCase {
         let (frame, holder) = makeEncodedFrame(avccData: avcc, isKeyFrame: false)
         _ = holder
 
-        let packets = packetizer.packetize(frame)
+        let packets = packetizer.packetize(frame, pose: nil)
         XCTAssertGreaterThan(packets.count, 1)
 
         var reassembled = [UInt8]()
@@ -322,8 +452,8 @@ final class H264RTPPacketizerTests: XCTestCase {
             XCTAssertEqual(ext?.frameSeq, 1)
             XCTAssertEqual(ext?.timestampUs, 1_000_000)
 
-            let fuIndicator = packet[32]
-            let fuHeader = packet[33]
+            let fuIndicator = packet[Self.payloadStartOffset]
+            let fuHeader = packet[Self.payloadStartOffset + 1]
             XCTAssertEqual(fuIndicator, 0x7C)
             XCTAssertEqual(fuHeader & 0x1F, 5)
 
@@ -338,13 +468,13 @@ final class H264RTPPacketizerTests: XCTestCase {
                 XCTAssertFalse((packet[1] & 0x80) != 0)
             }
 
-            reassembled.append(contentsOf: packet[34..<packet.count])
+            reassembled.append(contentsOf: packet[(Self.payloadStartOffset + 2)..<packet.count])
         }
         XCTAssertEqual(reassembled, Array(nalData.dropFirst()))
     }
 
     func testFUAFragmentationNonIDR() {
-        let packetizer = H264RTPPacketizer(maxPayloadSize: 50)
+        let packetizer = H264RTPPacketizer(maxPayloadSize: 150)
         var nalData = [UInt8]()
         nalData.append(0x41)
         nalData.append(contentsOf: [UInt8](repeating: 0xCD, count: 100))
@@ -352,10 +482,10 @@ final class H264RTPPacketizerTests: XCTestCase {
         let (frame, holder) = makeEncodedFrame(avccData: avcc, isKeyFrame: false)
         _ = holder
 
-        let packets = packetizer.packetize(frame)
+        let packets = packetizer.packetize(frame, pose: nil)
         XCTAssertGreaterThan(packets.count, 1)
-        XCTAssertEqual(packets[0][32], 0x5C)
-        XCTAssertEqual(packets[0][33] & 0x1F, 1)
+        XCTAssertEqual(packets[0][Self.payloadStartOffset], 0x5C)
+        XCTAssertEqual(packets[0][Self.payloadStartOffset + 1] & 0x1F, 1)
     }
 
     func testKeyframePrependsSPSPPS() {
@@ -365,7 +495,7 @@ final class H264RTPPacketizerTests: XCTestCase {
         let (frame, holder) = makeEncodedFrame(avccData: avcc, sps: Self.testSPS, pps: Self.testPPS, isKeyFrame: true)
         _ = holder
 
-        let packets = packetizer.packetize(frame)
+        let packets = packetizer.packetize(frame, pose: nil)
         XCTAssertEqual(packets.count, 3)
         XCTAssertEqual(rtpPayload(from: packets[0]), Data(Self.testSPS))
         XCTAssertEqual(rtpPayload(from: packets[1]), Data(Self.testPPS))
@@ -389,7 +519,7 @@ final class H264RTPPacketizerTests: XCTestCase {
         let (frame, holder) = makeEncodedFrame(avccData: avcc, sps: Self.testSPS, pps: Self.testPPS, isKeyFrame: false)
         _ = holder
 
-        let packets = packetizer.packetize(frame)
+        let packets = packetizer.packetize(frame, pose: nil)
         XCTAssertEqual(packets.count, 1)
         XCTAssertEqual(rtpPayload(from: packets[0]), Data(nalData))
     }
@@ -397,8 +527,8 @@ final class H264RTPPacketizerTests: XCTestCase {
     func testPacketSizeWithinMTU() {
         let packetizer = H264RTPPacketizer()
         // Largest NAL that still fits in a single datagram within the MTU:
-        // MaxUDPPayloadSize minus the 12-byte RTP header and 20-byte extension.
-        let rtpOverhead = 12 + 20
+        // MaxUDPPayloadSize minus the 12-byte RTP header and 108-byte extension.
+        let rtpOverhead = Self.rtpHeaderSize + Self.extensionSize
         let maxSingleNAL = MaxUDPPayloadSize - rtpOverhead
         var nalData = [UInt8]()
         nalData.append(0x01)
@@ -407,7 +537,7 @@ final class H264RTPPacketizerTests: XCTestCase {
         let (frame, holder) = makeEncodedFrame(avccData: avcc, isKeyFrame: false)
         _ = holder
 
-        let packets = packetizer.packetize(frame)
+        let packets = packetizer.packetize(frame, pose: nil)
         XCTAssertEqual(packets.count, 1)
         for packet in packets {
             XCTAssertLessThanOrEqual(packet.count, 1200)
@@ -425,11 +555,46 @@ final class H264RTPPacketizerTests: XCTestCase {
         let (frame, holder) = makeEncodedFrame(avccData: avcc, isKeyFrame: false)
         _ = holder
 
-        let packets = packetizer.packetize(frame)
-        let expectedFragments = (payloadSize + (maxPayload - 2)) / (maxPayload - 1)
+        let packets = packetizer.packetize(frame, pose: nil)
+        // Mirrors H264RTPPacketizer's own fragSize formula: maxPayload minus the
+        // RTP header, the extension, and the two FU-A bytes (indicator+header).
+        let fragSize = maxPayload - Self.rtpHeaderSize - Self.extensionSize - 2
+        let expectedFragments = (payloadSize + fragSize - 1) / fragSize
         XCTAssertEqual(packets.count, expectedFragments)
         for packet in packets {
             XCTAssertLessThanOrEqual(packet.count, maxPayload)
+        }
+    }
+
+    /// Explicitly asserts no packet exceeds the configured MTU budget across
+    /// both single-NAL and FU-A modes, with a real (non-nil) pose attached -
+    /// the fixed 108-byte extension is the dominant new source of overhead this
+    /// phase introduces, so this is the one test guaranteed to catch a budget
+    /// miscalculation regardless of which code path produced the packet.
+    func testNoPacketExceedsMaxUDPPayloadSizeWithRealPose() {
+        let packetizer = H264RTPPacketizer()
+        let pose = RTPPose(
+            transform: simd_float4x4(1),
+            intrinsics: simd_float3x3(1),
+            imageResolution: CGSize(width: 1920, height: 1080)
+        )
+
+        let smallNAL: [UInt8] = [0x01, 0x02, 0x03]
+        let smallAVCC = Self.avccLengthPrefix(for: smallNAL)
+        let (smallFrame, smallHolder) = makeEncodedFrame(avccData: smallAVCC, isKeyFrame: false)
+        _ = smallHolder
+        for packet in packetizer.packetize(smallFrame, pose: pose) {
+            XCTAssertLessThanOrEqual(packet.count, MaxUDPPayloadSize)
+        }
+
+        var largeNAL = [UInt8]()
+        largeNAL.append(0x65)
+        largeNAL.append(contentsOf: [UInt8](repeating: 0xAA, count: 5000))
+        let largeAVCC = Self.avccLengthPrefix(for: largeNAL)
+        let (largeFrame, largeHolder) = makeEncodedFrame(avccData: largeAVCC, isKeyFrame: false)
+        _ = largeHolder
+        for packet in packetizer.packetize(largeFrame, pose: pose) {
+            XCTAssertLessThanOrEqual(packet.count, MaxUDPPayloadSize)
         }
     }
 
@@ -440,7 +605,7 @@ final class H264RTPPacketizerTests: XCTestCase {
         let (frame, holder) = makeEncodedFrame(avccData: avcc, isKeyFrame: false)
         _ = holder
 
-        let packets = packetizer.packetize(frame)
+        let packets = packetizer.packetize(frame, pose: nil)
         XCTAssertEqual(packets.count, 1)
         XCTAssertEqual(rtpPayload(from: packets[0]), Data([0x06]))
     }
@@ -452,7 +617,7 @@ final class H264RTPPacketizerTests: XCTestCase {
         let (frame, holder) = makeEncodedFrame(avccData: avcc, isKeyFrame: false)
         _ = holder
 
-        let packets = packetizer.packetize(frame)
+        let packets = packetizer.packetize(frame, pose: nil)
         XCTAssertEqual(parseRTPHeader(packets[0]).ssrc, 0xCAFEBABE)
     }
 
@@ -465,7 +630,7 @@ final class H264RTPPacketizerTests: XCTestCase {
         for i in 0..<5 {
             let (frame, holder) = makeEncodedFrame(avccData: avcc, frameSeq: UInt32(100 + i), timestampUs: UInt64(1_000_000 * (100 + i)), isKeyFrame: false)
             _ = holder
-            let packets = packetizer.packetize(frame)
+            let packets = packetizer.packetize(frame, pose: nil)
             let ext = parseRTPExtension(packets[0])!
             allExt.append((ext.frameSeq, ext.timestampUs))
         }

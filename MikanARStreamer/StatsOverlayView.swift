@@ -3,8 +3,8 @@ import SwiftUI
 /// Compact on-screen telemetry for debugging a live session (Ticket A13).
 ///
 /// Renders the rolling metrics sampled at ~2 Hz by ``StreamingSession`` — measured
-/// FPS, video bitrate, RVL compression ratio, depth-nil count, and UDP send errors —
-/// plus per-frame counters. Designed to sit as an overlay/card over any live view.
+/// FPS, video bitrate, and UDP send errors — plus per-frame counters. Designed to
+/// sit as an overlay/card over any live view.
 struct StatsOverlayView: View {
     let stats: SessionStats
 
@@ -12,11 +12,7 @@ struct StatsOverlayView: View {
         VStack(alignment: .leading, spacing: 6) {
             row("FPS", format(stats.measuredFPS, "%.1f"))
             row("Video", "\(format(stats.videoBitrateBps / 1_000_000, "%.2f")) Mbps")
-            row("Depth RVL", stats.rvlCompressionRatio > 0
-                ? "\(format(stats.rvlCompressionRatio, "%.2f"))×"
-                : "—")
             row("Frames", "\(stats.framesCaptured) cap / \(stats.framesEncoded) enc")
-            row("Depth nil", "\(stats.depthNilCount)")
             row("Dropped", "\(stats.framesDropped)", warn: stats.framesDropped > 0)
             row("Send errors", "\(stats.sendErrors)", warn: stats.sendErrors > 0)
         }
@@ -49,15 +45,11 @@ struct StatsOverlayView: View {
     StatsOverlayView(
         stats: SessionStats(
             video: StreamerStats(packetsSent: 1200, bytesSent: 900_000, sendErrors: 0, state: .ready, port: 27015),
-            depth: StreamerStats(packetsSent: 300, bytesSent: 120_000, sendErrors: 0, state: .ready, port: 27016),
             pose: StreamerStats(packetsSent: 300, bytesSent: 30_000, sendErrors: 2, state: .ready, port: 27017),
-            matte: StreamerStats(packetsSent: 300, bytesSent: 60_000, sendErrors: 0, state: .ready, port: 27018),
             framesCaptured: 300,
             framesEncoded: 298,
             measuredFPS: 29.7,
             videoBitrateBps: 5_800_000,
-            rvlCompressionRatio: 2.4,
-            depthNilCount: 3,
             framesDropped: 0,
             sendErrors: 2
         )

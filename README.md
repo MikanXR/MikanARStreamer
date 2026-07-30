@@ -1,6 +1,6 @@
 # MikanARStreamer
 
-> MikanXR iPhone companion app — streams H.264 video, RVL-compressed LiDAR depth, and frame-exact camera pose to [MikanXR](https://github.com/MikanXR) over UDP.
+> MikanXR iPhone companion app — streams H.264 video and frame-exact camera pose to [MikanXR](https://github.com/MikanXR) over UDP.
 
 <!-- Badge placeholders — replace with live CI/release badges -->
 ![Platform](https://img.shields.io/badge/platform-iOS%2016%2B-blue)
@@ -8,18 +8,19 @@
 ![Build](https://img.shields.io/badge/build-passing-brightgreen)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
-MikanARStreamer turns a LiDAR-equipped iPhone into a real-time capture source for MikanXR mixed-reality compositing. Each captured AR frame is fanned out over three synchronized UDP streams — hardware-encoded H.264 color video, losslessly-compressed depth, and camera pose + intrinsics — all correlated by a shared `frameSeq` so the receiver can reassemble frame-exact bundles regardless of arrival order.
+MikanARStreamer turns an iPhone into a real-time capture source for MikanXR mixed-reality compositing. Each captured AR frame is fanned out over two synchronized UDP streams — hardware-encoded H.264 color video and camera pose + intrinsics — correlated by a shared `frameSeq` so the receiver can reassemble frame-exact bundles regardless of arrival order.
+>
+> The app previously also streamed LiDAR depth (RVL-compressed) and a person-segmentation matte for depth-upsampled occlusion compositing on the Mikan side. That pipeline proved too noisy to be useful in practice and has been removed; camera pose tracking is the part that remains valuable.
 
 ---
 
 ## Features
 
 - **Hardware H.264 video** — ARKit color frames encoded via `VideoToolbox` (`VTCompressionSession`, real-time, no B-frames) and packetized as RFC 6184 RTP.
-- **Lossless depth streaming** — 256×192 LiDAR `sceneDepth` compressed with **RVL** (Run-Length Variable-length) into fragmented UDP packets; optional per-pixel confidence plane (RLE).
 - **Frame-exact pose** — camera-to-world transform + intrinsics serialized per frame, bypassing composite-time tracking sampling on the Mikan side.
-- **Shared `frameSeq` correlation** — one monotonic sequence number ties video/depth/pose together for order-independent reassembly.
-- **In-app configuration** — host, base port, bitrate preset, target FPS, depth/confidence toggles, persisted across launches.
-- **Live telemetry overlay** — measured FPS, video bitrate, RVL compression ratio, dropped-frame and send-error counters (sampled at ~2 Hz).
+- **Shared `frameSeq` correlation** — one monotonic sequence number ties video/pose together for order-independent reassembly.
+- **In-app configuration** — host, base port, bitrate preset, target FPS, persisted across launches.
+- **Live telemetry overlay** — measured FPS, video bitrate, dropped-frame and send-error counters (sampled at ~2 Hz).
 - **Lifecycle-aware** — stops cleanly on backgrounding, manages the idle timer, and gracefully handles missing camera permission or non-LiDAR devices.
 - **Standalone test receiver** — a dependency-free Python tool validates the full output without a running Mikan instance.
 
@@ -102,11 +103,9 @@ Set these on the app's **Settings** screen; they persist across launches and can
 | Setting | Key | Default | Notes |
 |---|---|---|---|
 | Mikan host | `settings.host` | `192.168.1.100` | Validated as IPv4 or hostname |
-| Base port | `settings.basePort` | `27015` | video = base, depth = base+1, pose = base+2 |
+| Base port | `settings.basePort` | `27015` | video = base, pose = base+2 |
 | Bitrate | `settings.bitrate` | `medium` | Low = 2 Mbps · Medium = 6 Mbps · High = 12 Mbps |
 | Target FPS | `settings.fps` | `30` | 15 / 30 / 60 |
-| Stream Depth | `settings.depthEnabled` | `true` | Requests ARKit `.sceneDepth` |
-| Send Confidence Map | `settings.sendConfidence` | `true` | Ignored when depth is off |
 
 ### Build-time configuration
 
@@ -130,7 +129,7 @@ Bundle identifier: `com.mikan.ARStreamer`.
 
 1. Launch the app on a LiDAR device.
 2. Open **Settings** → enter the Mikan host IP and base port.
-3. Choose bitrate / FPS and toggle depth as needed.
+3. Choose bitrate / FPS as needed.
 4. Tap **Connect**. The status indicator transitions **grey → yellow → green** (disconnected → connecting → streaming); the telemetry panel appears while active.
 5. Tap **Disconnect** to stop.
 
@@ -143,9 +142,7 @@ session.start(config: StreamingConfig(
     host: "192.168.1.100",
     basePort: 27015,
     bitrate: 6_000_000,   // bits/sec
-    fps: 30,
-    depthEnabled: true,
-    sendConfidence: true
+    fps: 30
 ))
 
 // `connectionStatus` and `stats` are @Published for SwiftUI bindings.
@@ -158,7 +155,7 @@ session.stop()
 The wire protocol *is* the API. Point the receiver at the same base port the app is configured with:
 
 ```bash
-# Count matched frameSeq across all three streams (video/depth/pose)
+# Count matched frameSeq across both streams (video/pose)
 python3 tools/test_receiver.py --base-port 27015
 
 # Live H.264 preview (requires ffplay on PATH)
@@ -166,28 +163,24 @@ python3 tools/test_receiver.py --base-port 27015 --play
 
 # Dump reassembled Annex-B video to a file
 python3 tools/test_receiver.py --base-port 27015 --save-video out.h264
-
-# Per-frame depth decode detail (RVL ratio, valid pixels, range)
-python3 tools/test_receiver.py --base-port 27015 --verbose-depth
 ```
 
 Example output (once per second):
 
 ```
-[t=  3.1s] video: 30 frm / 30 pkt (gaps=0, bad=0) | depth: 30 frm (incomplete-dropped=0, ratio=1.18x, bad=0) | pose: 30 frm (bad=0) | matched(v+d+p)=30 matched(v+p)=30
+[t=  3.1s] video: 30 frm / 30 pkt (gaps=0, bad=0) | pose: 30 frm (bad=0) | matched(v+p)=30
 ```
 
 ### Wire protocol reference
 
-The iPhone **pushes** UDP to Mikan on three ports. A shared `frameSeq` (`uint32`, big-endian, monotonic) correlates all three.
+The iPhone **pushes** UDP to Mikan on two ports. A shared `frameSeq` (`uint32`, big-endian, monotonic) correlates both.
 
 | Stream | Port | Format |
 |---|---|---|
 | Video | `basePort + 0` | RTP / RFC 6184 H.264 (PT `96`, SSRC `MIK1`), custom header extension (profile `0x1000`) carrying `frameSeq(4B) \| captureTimestampUs(8B)` |
-| Depth | `basePort + 1` | Fragmented custom packets (20-byte header, magic `0xAD01`, type `1`); reassembled payload = `[u32 rvlLen][RVL depth 256×192 mm][u32 confLen][RLE confidence]` |
 | Pose | `basePort + 2` | Single **104-byte** datagram (magic `0xAD01`, type `2`): header + row-major 4×4 transform + `fx,fy,cx,cy` + image width/height, all big-endian |
 
-> **Note:** the pose datagram is 104 bytes (the 16-byte header + 64 + 16 + 8), documented in `PosePacketFramer.swift`. Depth values are millimeters with `0` meaning invalid.
+> **Note:** the pose datagram is 104 bytes (the 16-byte header + 64 + 16 + 8), documented in `PosePacketFramer.swift`.
 
 ---
 
@@ -197,10 +190,9 @@ The iPhone **pushes** UDP to Mikan on three ports. A shared `frameSeq` (`uint32`
 |---|---|
 | Language | Swift 6 |
 | UI | SwiftUI |
-| Capture | ARKit (`ARWorldTrackingConfiguration`, `sceneDepth`) |
+| Capture | ARKit (`ARWorldTrackingConfiguration`) |
 | Video encode | AVFoundation / VideoToolbox (`VTCompressionSession`) |
 | Networking | Network.framework (`NWConnection`, UDP) |
-| Compression | Custom RVL depth codec + RLE confidence (pure Swift, no third-party deps) |
 | Dev tooling | Python 3 (stdlib), optional FFmpeg |
 
 **No third-party Swift package or CocoaPods/Carthage dependencies** — the app builds entirely against the Apple SDKs.
@@ -209,11 +201,9 @@ The iPhone **pushes** UDP to Mikan on three ports. A shared `frameSeq` (`uint32`
 
 | File | Responsibility |
 |---|---|
-| `ARCaptureController.swift` | ARSession capture, FPS throttling, depth gating, camera authorization |
+| `ARCaptureController.swift` | ARSession capture, FPS throttling, camera authorization |
 | `H264Encoder.swift` | VideoToolbox H.264 compression |
 | `H264RTPPacketizer.swift` | AVCC → Annex-B, RFC 6184 RTP packetization (single-NAL + FU-A) |
-| `RVLCodec.swift` | RVL depth encode/decode + confidence RLE |
-| `DepthPacketFramer.swift` | Depth frame → fragmented UDP datagrams |
 | `PosePacketFramer.swift` | Pose → 104-byte datagram |
 | `UDPStreamer.swift` | UDP send with connection-state + error tracking |
 | `StreamingSession.swift` | Orchestrates capture → encode → packetize → send; publishes status + stats |
@@ -224,7 +214,7 @@ The iPhone **pushes** UDP to Mikan on three ports. A shared `frameSeq` (`uint32`
 
 ## Testing
 
-Unit tests live in the `MikanARStreamerTests` target (RVL round-trip, depth/pose framing, H.264 encode, RTP packetization). They run on the Simulator — no device required.
+Unit tests live in the `MikanARStreamerTests` target (pose framing, H.264 encode, RTP packetization). They run on the Simulator — no device required.
 
 ```bash
 xcodebuild test \

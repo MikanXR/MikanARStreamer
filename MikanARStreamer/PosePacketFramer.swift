@@ -30,7 +30,7 @@ public struct PosePacketFramer {
     /// Build a pose packet from an AR frame's capture data.
     ///
     /// - Parameters:
-    ///   - frameSeq: Monotonically increasing sequence number correlating video/depth/pose streams.
+    ///   - frameSeq: Monotonically increasing sequence number correlating video/pose streams.
     ///   - timestampUs: Capture timestamp in microseconds.
     ///   - transform: Camera-to-world 4×4 transform (ARKit `frame.camera.transform`).
     ///                Stored column-major in simd; written row-major on the wire.

@@ -1,5 +1,16 @@
 # ARKit → MikanXR Streaming: Granular Implementation Tickets
 
+> **STATUS UPDATE:** After hands-on tuning on the MikanXR side, the CUDA Joint
+> Bilateral Upsampling depth pipeline and the person-segmentation matte pipeline
+> it fed proved too noisy to be useful for compositing and have been removed
+> from both repos, along with the RVL depth codec, the depth/matte UDP
+> receivers/senders, and the depth/matte settings UI. Camera pose tracking is
+> the part that remains valuable and is being carried forward — the pose
+> channel is being redesigned to ride inside the video RTP stream's header
+> extension instead of its own UDP channel. The ticket list below is kept for
+> historical context on the original design; tickets for removed depth/matte
+> functionality (A3, A4, A9, A17-class matte work) are no longer applicable.
+
 ## Context
 
 MikanXR currently supports two video source types: USB (`MikanWMFVideo`, Windows Media Foundation) and Network (`MikanGStreamerVideo`, RTMP/RTSP pull via `decodebin`). Neither supports depth data, and camera pose is sourced independently from a SteamVR-style tracking-mount system sampled at composite time — not per-video-frame.

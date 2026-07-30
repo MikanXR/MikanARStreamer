@@ -17,17 +17,9 @@ struct SettingsView: View {
     @AppStorage(SettingsKey.basePort) private var basePort: Int = SettingsDefault.basePort
     @AppStorage(SettingsKey.bitrate) private var bitrate: BitratePreset = SettingsDefault.bitrate
     @AppStorage(SettingsKey.fps) private var fps: TargetFPS = SettingsDefault.fps
-    @AppStorage(SettingsKey.depthEnabled) private var depthEnabled: Bool = SettingsDefault.depthEnabled
-    @AppStorage(SettingsKey.sendConfidence) private var sendConfidence: Bool = SettingsDefault.sendConfidence
-    @AppStorage(SettingsKey.matteEnabled) private var matteEnabled: Bool = SettingsDefault.matteEnabled
 
     /// Presents the "camera access needed" alert when permission is denied.
     @State private var showPermissionAlert = false
-
-    // MARK: - RVL test vector capture (ticket A9 follow-up, debug tool)
-
-    @State private var testVectorDescription: String = ""
-    @State private var testVectorStatus: String?
 
     // MARK: - Derived state
 
@@ -47,7 +39,6 @@ struct SettingsView: View {
             Form {
                 connectionSection
                 streamSection
-                depthSection
                 controlSection
                 if isActive {
                     Section("Telemetry") {
@@ -55,9 +46,6 @@ struct SettingsView: View {
                             .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
                             .listRowBackground(Color.clear)
                     }
-                }
-                if isActive && depthEnabled {
-                    debugSection
                 }
             }
             .navigationTitle("Mikan AR Streamer")
@@ -117,19 +105,6 @@ struct SettingsView: View {
         .disabled(isActive)
     }
 
-    private var depthSection: some View {
-        Section("Depth") {
-            Toggle("Stream Depth", isOn: $depthEnabled)
-            Toggle("Send Confidence Map", isOn: $sendConfidence)
-                .disabled(!depthEnabled)
-                .foregroundStyle(depthEnabled ? .primary : .secondary)
-            Toggle("Person Matte", isOn: $matteEnabled)
-                .disabled(!depthEnabled)
-                .foregroundStyle(depthEnabled ? .primary : .secondary)
-        }
-        .disabled(isActive)
-    }
-
     private var controlSection: some View {
         Section {
             statusRow
@@ -141,36 +116,6 @@ struct SettingsView: View {
             .buttonStyle(.borderedProminent)
             .tint(isActive ? .red : .blue)
             .disabled(!isActive && !hostIsValid)
-        }
-    }
-
-    /// RVL cross-check test-vector capture (ticket A9 follow-up) - a debug tool to
-    /// get real on-device depth captures into `docs/rvl_test_vectors.json`, rather
-    /// than the synthetic/transliterated vectors used so far. Only shown while
-    /// streaming with depth enabled, since that's the only time a real depth
-    /// buffer is available to capture.
-    private var debugSection: some View {
-        Section("Debug: RVL Test Vector Capture") {
-            TextField("Description (e.g. hand_closeup)", text: $testVectorDescription)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled(true)
-
-            Button("Capture Next Depth Frame") {
-                captureTestVector()
-            }
-            .disabled(testVectorDescription.trimmingCharacters(in: .whitespaces).isEmpty)
-
-            if let testVectorStatus {
-                Text(testVectorStatus)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            Text("Exports to \(RVLTestVectorExporter.exportedFilePath) — pull it via the Files app "
-                 + "(On My iPhone/iPad > Mikan AR Streamer) and copy into docs/rvl_test_vectors.json "
-                 + "in both repos.")
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
         }
     }
 
@@ -230,10 +175,7 @@ struct SettingsView: View {
             host: host,
             basePort: basePort,
             bitrate: bitrate,
-            fps: fps,
-            depthEnabled: depthEnabled,
-            sendConfidence: sendConfidence,
-            matteEnabled: matteEnabled
+            fps: fps
         )
         session.start(config: settings.streamingConfig)
     }
@@ -241,21 +183,6 @@ struct SettingsView: View {
     private func openAppSettings() {
         guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
         UIApplication.shared.open(url)
-    }
-
-    private func captureTestVector() {
-        let description = testVectorDescription.trimmingCharacters(in: .whitespaces)
-        guard !description.isEmpty else { return }
-
-        testVectorStatus = "Waiting for next depth frame…"
-        session.captureNextDepthFrameAsTestVector(description: description) { result in
-            switch result {
-            case .success:
-                testVectorStatus = "Captured \"\(description)\" ✓"
-            case .failure(let error):
-                testVectorStatus = "Capture failed: \(error.localizedDescription)"
-            }
-        }
     }
 }
 
