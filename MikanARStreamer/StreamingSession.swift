@@ -215,7 +215,6 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         )
 
         setupStreamerCallbacks()
-        setupEncoderCallback()
     }
 
     // MARK: - Public API
@@ -248,9 +247,10 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
 
         captureController.targetFPS = Double(config.fps)
 
-        // Create the H.264 encoder session. We don't know the pixel dimensions yet
-        // (they come from the first AR frame), so we lazily create it on first frame.
-        // For now, set up the encoder callback.
+        // The encoder session itself is created lazily on the first frame, once the
+        // pixel dimensions are known (see processFrame) - only the output callback is
+        // wired here. This pairs with stop()'s unwiring, so it belongs in start()
+        // rather than init(): a stop()/start() cycle depends on it being re-armed.
         encoder.onEncodedFrame = { [weak self] encoded in
             self?.handleEncodedFrame(encoded)
         }
@@ -502,13 +502,6 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     private nonisolated func setupStreamerCallbacks() {
         videoStreamer.stateChanged = { [weak self] state in
             self?.onStreamerStateChange(state: state)
-        }
-    }
-
-    /// Wire up the encoder's output callback (called from init).
-    private nonisolated func setupEncoderCallback() {
-        encoder.onEncodedFrame = { [weak self] encoded in
-            self?.handleEncodedFrame(encoded)
         }
     }
 
