@@ -63,10 +63,10 @@ final class ARCaptureController: NSObject, ARSessionDelegate, @unchecked Sendabl
         set {
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
-                os_unfair_lock_lock(&self.stateLock)
-                self._targetFPS = newValue
-                self.emitInterval = 1.0 / newValue
-                os_unfair_lock_unlock(&self.stateLock)
+                self.stateLock.withLock {
+                    self._targetFPS = newValue
+                    self.emitInterval = 1.0 / newValue
+                }
             }
         }
     }
@@ -81,7 +81,11 @@ final class ARCaptureController: NSObject, ARSessionDelegate, @unchecked Sendabl
     private let _session = ARSession()
     private var _targetFPS: Double = 30
     private var emitInterval: Double = 1.0 / 30
-    private var stateLock = os_unfair_lock()
+    // OSAllocatedUnfairLock rather than a bare os_unfair_lock stored property:
+    // os_unfair_lock_lock(&property) relies on inout-to-pointer conversion, which
+    // is not guaranteed to yield the property's own address, so the lock taken can
+    // be a temporary copy that serializes nothing.
+    private let stateLock = OSAllocatedUnfairLock()
 
     private var lastEmitTime: CFAbsoluteTime = 0
     private var frameSeq: UInt32 = 0
@@ -116,10 +120,7 @@ final class ARCaptureController: NSObject, ARSessionDelegate, @unchecked Sendabl
         let now = CACurrentMediaTime()
         let elapsed = now - lastEmitTime
 
-        var interval: Double
-        os_unfair_lock_lock(&stateLock)
-        interval = emitInterval
-        os_unfair_lock_unlock(&stateLock)
+        let interval = stateLock.withLock { emitInterval }
 
         guard elapsed >= interval else { return }
 
@@ -148,9 +149,7 @@ final class ARCaptureController: NSObject, ARSessionDelegate, @unchecked Sendabl
 
     private func configuration() -> ARWorldTrackingConfiguration {
         let config = ARWorldTrackingConfiguration()
-        os_unfair_lock_lock(&stateLock)
-        let targetFPS = _targetFPS
-        os_unfair_lock_unlock(&stateLock)
+        let targetFPS = stateLock.withLock { _targetFPS }
 
         // ARKit runs the camera at the capture format's frame rate, regardless of our
         // emission throttle. The default format is typically 60 fps, so at a 30 fps
