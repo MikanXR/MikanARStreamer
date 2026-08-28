@@ -108,10 +108,23 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     private let encoder = H264Encoder()
     private let packetizer = H264RTPPacketizer()
     // Recreated on each `start(config:)` to honor the config's host/basePort.
+    // Reassigned on the main thread while `handleEncodedFrame` (VideoToolbox's
+    // thread) and the stats timer (`_statusQueue`) read it, so it is guarded by
+    // `_stateLock` and read off-main through `currentStreamer`.
     private var videoStreamer: UDPStreamer
 
-    /// Video streamer's current connection state. Mutated on _statusQueue only.
+    /// Video streamer's current connection state. Guarded by `_stateLock`: written
+    /// on the main thread in `start()`, written on the streamer's own internal queue
+    /// in `onStreamerStateChange`, and read on `_statusQueue` and main in
+    /// `updateConnectionStatus`. The `.failed(String)` case carries a refcounted
+    /// payload, so an unsynchronized write here races retain/release, not just bits.
     private var videoStreamerState: UDPStreamerState = .connecting
+
+    /// The current video streamer, snapshotted under `_stateLock`. Use this from any
+    /// thread other than main, since `recreateStreamer` reassigns `videoStreamer`.
+    private var currentStreamer: UDPStreamer {
+        _stateLock.withLock { videoStreamer }
+    }
 
     /// Serial queue for recomputing aggregate status after a streamer state change.
     private let _statusQueue = DispatchQueue(label: "com.mikan.ARStreamer.SessionStatus")
@@ -126,13 +139,18 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     // `_framesCaptured`/`_framesEncoded`/`_encoderInitialized`/`_config` below are
     // written from at least three different threads (`_frameQueue` via
     // `processFrame`, plus the ARKit capture-delegate thread itself via
-    // `enqueueFrame`; `H264Encoder`'s internal queue via `handleEncodedFrame`; and
-    // `_statusQueue` via `sampleStats`/`publishStats`), plus reset from the main
-    // thread in `start()`. `@unchecked Sendable` on this class only silences the
-    // compiler's Sendable check — it does not make these accesses safe on its own,
-    // so every access to a field below goes through `_stateLock` (same pattern as
-    // `ARCaptureController`'s `stateLock`).
-    private var _stateLock = os_unfair_lock()
+    // `enqueueFrame`; VideoToolbox's output-callback thread via
+    // `handleEncodedFrame`; and `_statusQueue` via `sampleStats`/`publishStats`),
+    // plus reset from the main thread in `start()`. `@unchecked Sendable` on this
+    // class only silences the compiler's Sendable check — it does not make these
+    // accesses safe on its own, so every access to a field below goes through
+    // `_stateLock` (same pattern as `ARCaptureController`'s `stateLock`).
+    //
+    // OSAllocatedUnfairLock rather than a bare os_unfair_lock stored property:
+    // os_unfair_lock_lock(&property) relies on inout-to-pointer conversion, which
+    // is not guaranteed to yield the property's own address, so the lock taken can
+    // be a temporary copy that serializes nothing.
+    private let _stateLock = OSAllocatedUnfairLock()
 
     /// Monotonic frame counter for stats. Guarded by `_stateLock`.
     private var _framesCaptured: UInt64 = 0
@@ -211,20 +229,19 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
 
         _running = true
 
-        os_unfair_lock_lock(&_stateLock)
-        _config = config
-        _framesCaptured = 0
-        _framesEncoded = 0
-        _frameProcessingBusy = false
-        _framesDropped = 0
-        _pendingPoses.removeAll()
-        _pendingPoseOrder.removeAll()
-        // The encoder session is torn down on stop(); force it to be recreated on the
-        // first frame of this session so that stop()/start() can be cycled repeatedly.
-        _encoderInitialized = false
-        os_unfair_lock_unlock(&_stateLock)
-
-        videoStreamerState = .connecting
+        _stateLock.withLock {
+            _config = config
+            _framesCaptured = 0
+            _framesEncoded = 0
+            _frameProcessingBusy = false
+            _framesDropped = 0
+            _pendingPoses.removeAll()
+            _pendingPoseOrder.removeAll()
+            // The encoder session is torn down on stop(); force it to be recreated on
+            // the first frame of this session so stop()/start() can be cycled repeatedly.
+            _encoderInitialized = false
+            videoStreamerState = .connecting
+        }
 
         // (Re)create the UDP streamer for this session's configured endpoint.
         recreateStreamer(host: config.host, basePort: config.basePort)
@@ -274,10 +291,10 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         // Cancel the UDP connection.
         videoStreamer.stop()
 
-        os_unfair_lock_lock(&_stateLock)
-        _pendingPoses.removeAll()
-        _pendingPoseOrder.removeAll()
-        os_unfair_lock_unlock(&_stateLock)
+        _stateLock.withLock {
+            _pendingPoses.removeAll()
+            _pendingPoseOrder.removeAll()
+        }
 
         connectionStatus = .stopped
     }
@@ -293,12 +310,10 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     private func startStatsTimer() {
         stopStatsTimer()
 
-        os_unfair_lock_lock(&_stateLock)
-        _lastFramesCaptured = _framesCaptured
-        os_unfair_lock_unlock(&_stateLock)
+        _lastFramesCaptured = _stateLock.withLock { _framesCaptured }
 
         _lastStatsTime = CACurrentMediaTime()
-        _lastVideoBytes = videoStreamer.bytesSent
+        _lastVideoBytes = currentStreamer.bytesSent
 
         let timer = DispatchSource.makeTimerSource(queue: _statusQueue)
         timer.schedule(deadline: .now() + statsInterval, repeating: statsInterval)
@@ -319,10 +334,8 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         let dt = now - _lastStatsTime
         guard dt > 0 else { return }
 
-        os_unfair_lock_lock(&_stateLock)
-        let framesNow = _framesCaptured
-        os_unfair_lock_unlock(&_stateLock)
-        let videoBytesNow = videoStreamer.bytesSent
+        let framesNow = _stateLock.withLock { _framesCaptured }
+        let videoBytesNow = currentStreamer.bytesSent
 
         let fps = Double(framesNow &- _lastFramesCaptured) / dt
         let bitrate = Double(videoBytesNow &- _lastVideoBytes) * 8.0 / dt
@@ -336,21 +349,20 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
 
     /// Build a `SessionStats` snapshot from current counters and publish on main.
     private func publishStats(measuredFPS: Double, videoBitrateBps: Double) {
-        let videoErrors = videoStreamer.sendErrors
+        let streamer = currentStreamer
+        let videoErrors = streamer.sendErrors
 
-        os_unfair_lock_lock(&_stateLock)
-        let framesCaptured = _framesCaptured
-        let framesEncoded = _framesEncoded
-        let framesDropped = _framesDropped
-        os_unfair_lock_unlock(&_stateLock)
+        let (framesCaptured, framesEncoded, framesDropped) = _stateLock.withLock {
+            (_framesCaptured, _framesEncoded, _framesDropped)
+        }
 
         let newStats = SessionStats(
             video: StreamerStats(
-                packetsSent: videoStreamer.packetsSent,
-                bytesSent: videoStreamer.bytesSent,
+                packetsSent: streamer.packetsSent,
+                bytesSent: streamer.bytesSent,
                 sendErrors: videoErrors,
-                state: videoStreamer.state,
-                port: videoStreamer.port
+                state: streamer.state,
+                port: streamer.port
             ),
             framesCaptured: framesCaptured,
             framesEncoded: framesEncoded,
@@ -373,35 +385,35 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     /// drop-if-busy guard bounds retention of ARKit-owned pixel buffers to one frame,
     /// avoiding backlog that would starve ARKit's capture pool.
     private func enqueueFrame(_ frame: CapturedFrame) {
-        os_unfair_lock_lock(&_stateLock)
-        if _frameProcessingBusy {
-            _framesDropped &+= 1
-            os_unfair_lock_unlock(&_stateLock)
-            return
+        let wasBusy = _stateLock.withLock { () -> Bool in
+            if _frameProcessingBusy {
+                _framesDropped &+= 1
+                return true
+            }
+            _frameProcessingBusy = true
+            return false
         }
-        _frameProcessingBusy = true
-        os_unfair_lock_unlock(&_stateLock)
+        guard !wasBusy else { return }
 
         _frameQueue.async { [weak self] in
             guard let self else { return }
             self.processFrame(frame)
-            os_unfair_lock_lock(&self._stateLock)
-            self._frameProcessingBusy = false
-            os_unfair_lock_unlock(&self._stateLock)
+            self._stateLock.withLock { self._frameProcessingBusy = false }
         }
     }
 
     /// Processes one throttled frame: encode submit, pose send.
     /// Runs on `_frameQueue` (never the ARKit capture thread) via `enqueueFrame`.
     private func processFrame(_ frame: CapturedFrame) {
-        os_unfair_lock_lock(&_stateLock)
-        _framesCaptured &+= 1
-        let config = _config
-        let needsEncoderInit = config != nil && !_encoderInitialized
-        if needsEncoderInit {
-            _encoderInitialized = true
+        let (config, needsEncoderInit) = _stateLock.withLock { () -> (StreamingConfig?, Bool) in
+            _framesCaptured &+= 1
+            let config = _config
+            let needsInit = config != nil && !_encoderInitialized
+            if needsInit {
+                _encoderInitialized = true
+            }
+            return (config, needsInit)
         }
-        os_unfair_lock_unlock(&_stateLock)
 
         guard let config else { return }
 
@@ -418,14 +430,18 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         // happen before encoder.encode(frame:) so the entry exists by the time
         // the (possibly very fast) encoder callback fires. ---
         let pose = RTPPose(transform: frame.transform, intrinsics: frame.intrinsics, imageResolution: frame.imageResolution)
-        os_unfair_lock_lock(&_stateLock)
-        _pendingPoses[frame.frameSeq] = pose
-        _pendingPoseOrder.append(frame.frameSeq)
-        if _pendingPoseOrder.count > kMaxPendingPoses {
-            let evicted = _pendingPoseOrder.removeFirst()
-            _pendingPoses.removeValue(forKey: evicted)
+        // Read frameSeq out of `frame` before the closure: withLock's body is
+        // @Sendable and CapturedFrame is not Sendable, so capturing `frame` itself
+        // would not compile under Swift 6.
+        let frameSeq = frame.frameSeq
+        _stateLock.withLock {
+            _pendingPoses[frameSeq] = pose
+            _pendingPoseOrder.append(frameSeq)
+            if _pendingPoseOrder.count > kMaxPendingPoses {
+                let evicted = _pendingPoseOrder.removeFirst()
+                _pendingPoses.removeValue(forKey: evicted)
+            }
         }
-        os_unfair_lock_unlock(&_stateLock)
 
         // --- Video channel: submit to H264 encoder. Pose (stashed above) is
         // embedded directly into this frame's outgoing RTP packets once encoding
@@ -435,21 +451,24 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
 
     // MARK: - Encoded frame handling
 
-    /// Called on the encoder's internal queue when a frame is encoded.
+    /// Called by VideoToolbox on its own internal thread, not on the encoder's queue.
     /// Extracts NAL units, packetizes them into RFC 6184 RTP packets,
     /// and sends each packet via the video UDP streamer.
     private func handleEncodedFrame(_ encoded: EncodedFrame) {
-        os_unfair_lock_lock(&_stateLock)
-        _framesEncoded &+= 1
-        let pose = _pendingPoses.removeValue(forKey: encoded.frameSeq)
-        if pose != nil, let index = _pendingPoseOrder.firstIndex(of: encoded.frameSeq) {
-            _pendingPoseOrder.remove(at: index)
+        let frameSeq = encoded.frameSeq
+        let pose = _stateLock.withLock { () -> RTPPose? in
+            _framesEncoded &+= 1
+            let recorded = _pendingPoses.removeValue(forKey: frameSeq)
+            if recorded != nil, let index = _pendingPoseOrder.firstIndex(of: frameSeq) {
+                _pendingPoseOrder.remove(at: index)
+            }
+            return recorded
         }
-        os_unfair_lock_unlock(&_stateLock)
 
+        let streamer = currentStreamer
         let rtpPackets = packetizer.packetize(encoded, pose: pose)
         for rtpPacket in rtpPackets {
-            videoStreamer.send(rtpPacket)
+            streamer.send(rtpPacket)
         }
         // Stats are published by the 2 Hz timer, not per encoded frame.
     }
@@ -469,7 +488,10 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     private func recreateStreamer(host: String, basePort: UInt16) {
         videoStreamer.stop()
 
-        videoStreamer = UDPStreamer(host: host, port: basePort)
+        // Written under the lock so the off-main readers going through
+        // `currentStreamer` never observe a torn or stale reference.
+        let replacement = UDPStreamer(host: host, port: basePort)
+        _stateLock.withLock { videoStreamer = replacement }
 
         setupStreamerCallbacks()
     }
@@ -492,15 +514,16 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
 
     /// Invoked on the video streamer's internal queue when its state changes.
     private func onStreamerStateChange(state: UDPStreamerState) {
-        videoStreamerState = state
+        _stateLock.withLock { videoStreamerState = state }
         _statusQueue.async { [weak self] in
             self?.updateConnectionStatus()
         }
     }
 
-    /// Recompute aggregate status from the video streamer's state. Called on _statusQueue.
+    /// Recompute aggregate status from the video streamer's state. Called on
+    /// `_statusQueue`, and directly on the main thread from `start()`.
     private func updateConnectionStatus() {
-        let state = videoStreamerState
+        let state = _stateLock.withLock { videoStreamerState }
 
         if case .failed(let msg) = state {
             publishStatus(.failed(msg))
