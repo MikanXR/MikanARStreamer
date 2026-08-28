@@ -141,6 +141,7 @@ final class H264EncoderTests: XCTestCase, @unchecked Sendable {
 
     /// Verify encoding a frame with a valid session produces output.
     /// Skipped on simulator — VTCompressionSession produces no output there.
+    @MainActor
     func testEncode_solidColorFrame() throws {
         #if targetEnvironment(simulator)
         throw XCTSkip("VTCompressionSession produces no output on simulator")
@@ -175,6 +176,7 @@ final class H264EncoderTests: XCTestCase, @unchecked Sendable {
 
     /// Verify frameSeq is correctly passed through from input to output.
     /// Skipped on simulator.
+    @MainActor
     func testEncode_frameSeqPassthrough() throws {
         #if targetEnvironment(simulator)
         throw XCTSkip("VTCompressionSession produces no output on simulator")
@@ -213,6 +215,7 @@ final class H264EncoderTests: XCTestCase, @unchecked Sendable {
 
     /// Verify keyframes appear at the configured interval.
     /// Skipped on simulator.
+    @MainActor
     func testEncode_keyframeInterval() throws {
         #if targetEnvironment(simulator)
         throw XCTSkip("VTCompressionSession produces no output on simulator")
@@ -254,6 +257,7 @@ final class H264EncoderTests: XCTestCase, @unchecked Sendable {
 
     /// Verify stop() → start() reinitialization works.
     /// Skipped on simulator.
+    @MainActor
     func testRestartAfterStop() throws {
         #if targetEnvironment(simulator)
         throw XCTSkip("VTCompressionSession produces no output on simulator")
@@ -290,6 +294,7 @@ final class H264EncoderTests: XCTestCase, @unchecked Sendable {
 
     /// Verify timestamp extraction from the sample buffer.
     /// Skipped on simulator.
+    @MainActor
     func testEncode_timestampExtraction() throws {
         #if targetEnvironment(simulator)
         throw XCTSkip("VTCompressionSession produces no output on simulator")

@@ -92,7 +92,7 @@ final class H264RTPPacketizerTests: XCTestCase {
     private func makeSampleBuffer(avccData: [UInt8], sps: [UInt8]? = nil, pps: [UInt8]? = nil, isKeyFrame: Bool) -> SampleBufferHolder {
         let sourceData = Data(avccData)
 
-        guard var blockBuffer = sourceData.withUnsafeBytes({ ptr -> CMBlockBuffer? in
+        guard let blockBuffer = sourceData.withUnsafeBytes({ ptr -> CMBlockBuffer? in
             var bb: CMBlockBuffer?
             CMBlockBufferCreateWithMemoryBlock(
                 allocator: kCFAllocatorDefault,
