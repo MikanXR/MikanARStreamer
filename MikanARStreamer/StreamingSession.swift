@@ -430,9 +430,8 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         // happen before encoder.encode(frame:) so the entry exists by the time
         // the (possibly very fast) encoder callback fires. ---
         let pose = RTPPose(transform: frame.transform, intrinsics: frame.intrinsics, imageResolution: frame.imageResolution)
-        // Read frameSeq out of `frame` before the closure: withLock's body is
-        // @Sendable and CapturedFrame is not Sendable, so capturing `frame` itself
-        // would not compile under Swift 6.
+        // Read frameSeq out of `frame` before taking the lock, so the locked region
+        // is a couple of collection writes and nothing else.
         let frameSeq = frame.frameSeq
         _stateLock.withLock {
             _pendingPoses[frameSeq] = pose

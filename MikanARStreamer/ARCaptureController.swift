@@ -5,7 +5,17 @@ import os
 import simd
 
 /// A single captured AR frame, ready for downstream consumption.
-struct CapturedFrame {
+///
+/// > Note: `CVPixelBuffer` is not `Sendable`, and it is the only field here that
+/// > isn't. This struct is marked `@unchecked Sendable` because a frame is built at
+/// > exactly one site (``ARCaptureController``'s capture delegate) and then travels
+/// > a strictly linear handoff - ARKit's delegate thread, to `_frameQueue`, to the
+/// > encoder's queue, to VideoToolbox - so it is never read from two threads at
+/// > once. The buffer is CF-retained for the life of the struct, so ARKit cannot
+/// > recycle it underneath a frame still in flight. Holding a frame past that
+/// > handoff, or fanning one out to several consumers, breaks this and the compiler
+/// > will not warn you.
+struct CapturedFrame: @unchecked Sendable {
     /// Monotonically increasing sequence number (wraps at UInt32.max).
     let frameSeq: UInt32
     /// Capture timestamp in microseconds, derived from ARKit's monotonic clock.

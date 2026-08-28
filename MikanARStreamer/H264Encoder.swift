@@ -239,9 +239,8 @@ public final class H264Encoder: @unchecked Sendable {
         // output callback. The callback subtracts 1 to recover the original value.
         let refcon = UnsafeMutableRawPointer(bitPattern: UInt(frame.frameSeq) + 1)
 
-        // Read out of `frame` before the closure: withLock's body is @Sendable and
-        // CapturedFrame is not Sendable, so capturing `frame` itself would not
-        // compile under Swift 6.
+        // Read out of `frame` before taking the lock, so the locked region is a
+        // couple of collection writes and nothing else.
         let frameSeq = frame.frameSeq
         let encodeStart = CACurrentMediaTime()
         _encodeStartLock.withLock {
