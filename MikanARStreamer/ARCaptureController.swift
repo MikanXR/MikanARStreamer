@@ -53,10 +53,12 @@ final class ARCaptureController: NSObject, ARSessionDelegate, @unchecked Sendabl
     }
 
     /// Request camera access (only meaningful when status is `.notDetermined`).
-    /// The completion is always delivered on the main queue.
-    static func requestCameraAccess(_ completion: @escaping (Bool) -> Void) {
+    /// The completion is always delivered on the main actor, which is what callers
+    /// need: AVFoundation answers on an arbitrary thread, and the only caller is a
+    /// SwiftUI view whose state is main-actor isolated.
+    static func requestCameraAccess(_ completion: @escaping @MainActor @Sendable (Bool) -> Void) {
         AVCaptureDevice.requestAccess(for: .video) { granted in
-            DispatchQueue.main.async { completion(granted) }
+            Task { @MainActor in completion(granted) }
         }
     }
 
