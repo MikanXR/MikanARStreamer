@@ -1,5 +1,6 @@
 import CoreMedia
 import Foundation
+import os
 import QuartzCore
 import VideoToolbox
 
@@ -92,13 +93,18 @@ public final class H264Encoder: @unchecked Sendable {
     // a given frameSeq, so outputCallback can compute real encode latency once
     // that frame's output arrives - directly tests whether keyframes take
     // measurably longer to encode than regular frames, independent of bitrate
-    // or network effects. Only touched on _queue (doEncode/outputCallback both
-    // run there per this class's own doc comment above), same as every other
-    // encoder-session field here - no locking needed, mirrors StreamingSession's
-    // _pendingPoses FIFO-eviction shape so a frame VTCompressionSession silently
-    // drops internally doesn't leak an entry forever.
+    // or network effects. The FIFO eviction (mirroring StreamingSession's
+    // _pendingPoses shape) keeps a frame VTCompressionSession silently drops
+    // internally from leaking an entry forever.
+    //
+    // These two collections are written from `doEncode` (on `_queue`) AND from
+    // `outputCallback`, which VideoToolbox invokes on its OWN internal thread -
+    // NOT `_queue`. That's two threads, so every access must hold
+    // `_encodeStartLock`; without it the Dictionary/Array mutations race (the
+    // reason the earlier "only touched on _queue" assumption was wrong).
     private var _encodeStartTimes: [UInt32: CFTimeInterval] = [:]
     private var _encodeStartOrder: [UInt32] = []
+    private var _encodeStartLock = os_unfair_lock()
     private let kMaxPendingEncodeStarts = 60
 
     // MARK: - Init
@@ -198,7 +204,10 @@ public final class H264Encoder: @unchecked Sendable {
         let newHeight = Int32(CVPixelBufferGetHeight(frame.colorPixelBuffer))
 
         if newWidth != _width || newHeight != _height {
-            print("[H264Encoder] Dimension change (\(_width)x\(_height) → \(newWidth)x\(newHeight)) — recreating session")
+            // NSLog (not print): a mid-stream session recreation is a prime hitch
+            // suspect, so this must appear reliably/in real time on-device alongside
+            // the per-frame encode-latency diagnostic.
+            NSLog("[H264Encoder] Dimension change (\(_width)x\(_height) → \(newWidth)x\(newHeight)) — recreating session")
             // Reuses the bitrate/fps from the last start() call. Runs on _queue (same
             // queue doEncode/doStop/outputCallback already use), so this doesn't need
             // any extra synchronization beyond what start()/doStop() already do.
@@ -222,12 +231,14 @@ public final class H264Encoder: @unchecked Sendable {
         // output callback. The callback subtracts 1 to recover the original value.
         let refcon = UnsafeMutableRawPointer(bitPattern: UInt(frame.frameSeq) + 1)
 
+        os_unfair_lock_lock(&_encodeStartLock)
         _encodeStartTimes[frame.frameSeq] = CACurrentMediaTime()
         _encodeStartOrder.append(frame.frameSeq)
         if _encodeStartOrder.count > kMaxPendingEncodeStarts {
             let evicted = _encodeStartOrder.removeFirst()
             _encodeStartTimes.removeValue(forKey: evicted)
         }
+        os_unfair_lock_unlock(&_encodeStartLock)
 
         var infoFlags: VTEncodeInfoFlags = []
 
@@ -280,13 +291,20 @@ public final class H264Encoder: @unchecked Sendable {
         // same frameSeq) tagged with isKeyFrame, so a keyframe-specific encode
         // stall would show up directly here rather than needing to be inferred
         // from Mikan-side receive timing.
-        if let startTime = _encodeStartTimes.removeValue(forKey: seq32) {
-            if let index = _encodeStartOrder.firstIndex(of: seq32) {
-                _encodeStartOrder.remove(at: index)
-            }
+        os_unfair_lock_lock(&_encodeStartLock)
+        let startTime = _encodeStartTimes.removeValue(forKey: seq32)
+        if startTime != nil, let index = _encodeStartOrder.firstIndex(of: seq32) {
+            _encodeStartOrder.remove(at: index)
+        }
+        os_unfair_lock_unlock(&_encodeStartLock)
+
+        if let startTime {
             let encodeLatencyMs = (CACurrentMediaTime() - startTime) * 1000.0
-            print("[H264Encoder] frameSeq=\(seq32) isKeyFrame=\(isKeyFrame) "
-                  + "encodeLatencyMs=\(String(format: "%.1f", encodeLatencyMs))")
+            // NSLog (not print): it flushes immediately and is thread-safe, so this
+            // per-frame diagnostic actually appears in real time on-device. `flags` is
+            // VideoToolbox's VTEncodeInfoFlags for this frame (e.g. .frameDropped).
+            NSLog("[H264Encoder] frameSeq=\(seq32) isKeyFrame=\(isKeyFrame) "
+                  + "infoFlags=\(flags.rawValue) encodeLatencyMs=\(String(format: "%.1f", encodeLatencyMs))")
         }
 
         let encoded = EncodedFrame(
