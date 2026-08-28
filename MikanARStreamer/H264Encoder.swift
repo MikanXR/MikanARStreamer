@@ -7,8 +7,9 @@ import VideoToolbox
 /// Output from the H.264 encoder, carrying one access unit (frame).
 ///
 /// > Note: `CMSampleBuffer` is not `Sendable`. This struct is marked
-/// > `@unchecked Sendable` because the sample buffer is produced and consumed
-/// > exclusively on the encoder's internal serial queue.
+/// > `@unchecked Sendable` because the sample buffer is produced on
+/// > VideoToolbox's output-callback thread and handed straight to a single
+/// > consumer, never touched concurrently by the encoder afterwards.
 public struct EncodedFrame: @unchecked Sendable {
     /// The `frameSeq` from the originating AR frame (passed through via refcon).
     public let frameSeq: UInt32
@@ -48,12 +49,13 @@ private func h264EncoderOutputCallback(
 ///   thread. It queues work onto the encoder's internal queue and returns
 ///   immediately.
 /// - Encoded output is delivered asynchronously via ``onEncodedFrame``, called
-///   on the encoder's internal queue.
+///   on VideoToolbox's own output-callback thread rather than the encoder's
+///   queue.
 public final class H264Encoder: @unchecked Sendable {
     // MARK: - Public API
 
     /// Closure invoked for each encoded access unit.
-    /// Called on the encoder's internal serial queue.
+    /// Called on VideoToolbox's output-callback thread, not the encoder's queue.
     public var onEncodedFrame: (EncodedFrame) -> Void = { _ in }
 
     /// Encode a captured frame. Call from ARKit's capture thread; returns immediately.
@@ -104,7 +106,11 @@ public final class H264Encoder: @unchecked Sendable {
     // reason the earlier "only touched on _queue" assumption was wrong).
     private var _encodeStartTimes: [UInt32: CFTimeInterval] = [:]
     private var _encodeStartOrder: [UInt32] = []
-    private var _encodeStartLock = os_unfair_lock()
+    // OSAllocatedUnfairLock rather than a bare os_unfair_lock stored property:
+    // os_unfair_lock_lock(&_property) relies on inout-to-pointer conversion,
+    // which is not guaranteed to yield the property's own address, so the lock
+    // taken can be a temporary copy that serializes nothing.
+    private let _encodeStartLock = OSAllocatedUnfairLock()
     private let kMaxPendingEncodeStarts = 60
 
     // MARK: - Init
@@ -208,9 +214,11 @@ public final class H264Encoder: @unchecked Sendable {
             // suspect, so this must appear reliably/in real time on-device alongside
             // the per-frame encode-latency diagnostic.
             NSLog("[H264Encoder] Dimension change (\(_width)x\(_height) → \(newWidth)x\(newHeight)) — recreating session")
-            // Reuses the bitrate/fps from the last start() call. Runs on _queue (same
-            // queue doEncode/doStop/outputCallback already use), so this doesn't need
-            // any extra synchronization beyond what start()/doStop() already do.
+            // Reuses the bitrate/fps from the last start() call. Runs on _queue (the
+            // same queue doEncode/doStop/doFlush use), so this doesn't need any extra
+            // synchronization beyond what start()/doStop() already do. outputCallback
+            // is the one entry point that does not run on _queue, and it touches none
+            // of the session fields rewritten here.
             start(width: Int(newWidth), height: Int(newHeight), bitrate: _bitrate, fps: _fps)
         }
 
@@ -231,14 +239,19 @@ public final class H264Encoder: @unchecked Sendable {
         // output callback. The callback subtracts 1 to recover the original value.
         let refcon = UnsafeMutableRawPointer(bitPattern: UInt(frame.frameSeq) + 1)
 
-        os_unfair_lock_lock(&_encodeStartLock)
-        _encodeStartTimes[frame.frameSeq] = CACurrentMediaTime()
-        _encodeStartOrder.append(frame.frameSeq)
-        if _encodeStartOrder.count > kMaxPendingEncodeStarts {
-            let evicted = _encodeStartOrder.removeFirst()
-            _encodeStartTimes.removeValue(forKey: evicted)
+        // Read out of `frame` before the closure: withLock's body is @Sendable and
+        // CapturedFrame is not Sendable, so capturing `frame` itself would not
+        // compile under Swift 6.
+        let frameSeq = frame.frameSeq
+        let encodeStart = CACurrentMediaTime()
+        _encodeStartLock.withLock {
+            _encodeStartTimes[frameSeq] = encodeStart
+            _encodeStartOrder.append(frameSeq)
+            if _encodeStartOrder.count > kMaxPendingEncodeStarts {
+                let evicted = _encodeStartOrder.removeFirst()
+                _encodeStartTimes.removeValue(forKey: evicted)
+            }
         }
-        os_unfair_lock_unlock(&_encodeStartLock)
 
         var infoFlags: VTEncodeInfoFlags = []
 
@@ -255,7 +268,7 @@ public final class H264Encoder: @unchecked Sendable {
 
     // MARK: - Output callback
 
-    /// Called on _queue when the encoder produces output.
+    /// Called by VideoToolbox on its own internal thread, not on _queue.
     func outputCallback(
         sourceFrameRefcon: UnsafeMutableRawPointer?,
         status: OSStatus,
@@ -291,12 +304,13 @@ public final class H264Encoder: @unchecked Sendable {
         // same frameSeq) tagged with isKeyFrame, so a keyframe-specific encode
         // stall would show up directly here rather than needing to be inferred
         // from Mikan-side receive timing.
-        os_unfair_lock_lock(&_encodeStartLock)
-        let startTime = _encodeStartTimes.removeValue(forKey: seq32)
-        if startTime != nil, let index = _encodeStartOrder.firstIndex(of: seq32) {
-            _encodeStartOrder.remove(at: index)
+        let startTime = _encodeStartLock.withLock { () -> CFTimeInterval? in
+            let recorded = _encodeStartTimes.removeValue(forKey: seq32)
+            if recorded != nil, let index = _encodeStartOrder.firstIndex(of: seq32) {
+                _encodeStartOrder.remove(at: index)
+            }
+            return recorded
         }
-        os_unfair_lock_unlock(&_encodeStartLock)
 
         if let startTime {
             let encodeLatencyMs = (CACurrentMediaTime() - startTime) * 1000.0
