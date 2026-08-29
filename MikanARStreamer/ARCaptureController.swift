@@ -134,7 +134,17 @@ final class ARCaptureController: NSObject, ARSessionDelegate, @unchecked Sendabl
 
         let interval = stateLock.withLock { emitInterval }
 
-        guard elapsed >= interval else { return }
+        // ARKit delivers on the capture format's own cadence, and selectVideoFormat
+        // already pins the slowest format that meets the target - so the delivery
+        // rate and the emit rate are usually the same. Demanding that a *full*
+        // interval have elapsed then discards a frame every time delivery jitters
+        // fractionally early, and the next one only arrives a whole period later.
+        // That halves the effective rate and reads downstream as a stutter:
+        // measured 18.3fps against a 30fps target, with 57% of frames a double
+        // period apart. The tolerance keeps the throttle useful when the format
+        // really is faster than the target, without eating frames when it is not.
+        let jitterTolerance = interval * 0.15
+        guard elapsed >= interval - jitterTolerance else { return }
 
         lastEmitTime = now
 

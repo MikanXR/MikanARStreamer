@@ -171,17 +171,18 @@ public final class H264Encoder: @unchecked Sendable {
         VTSessionSetProperty(s, key: kVTCompressionPropertyKey_DataRateLimits,
                              value: [bytesPerSecondCap, 1] as CFArray)
 
-        // Live diagnostic for the periodic-hitch investigation (see project
-        // history): bumped from 1x fps (every 1s) to 4x fps (every 4s) to test
-        // whether hitch *frequency* on the Mikan receive side scales down
-        // proportionally with keyframe cadence - if it does, that confirms the
-        // keyframe boundary itself (not bitrate, which was already ruled out) is
-        // the trigger, regardless of which side (encode vs. decode/pipeline
-        // renegotiation) turns out to be the actual mechanism. Revisit this
-        // value once the root cause is confirmed - 4s is a deliberately generous
-        // interval for this experiment, not necessarily the right steady-state
-        // choice.
-        let keyframeInterval = max(fps * 4, 1)
+        // One keyframe per second. This was temporarily widened to 4s to test
+        // whether hitch frequency tracked keyframe cadence; it did, and the
+        // cause turned out to be on the receive side - a keyframe leaves here as
+        // one large burst of RTP packets and was overrunning Mikan's UDP receive
+        // buffer, so the decoder had no reference until the next IDR. With that
+        // buffer sized properly the experiment is finished, and the interval is
+        // back to a normal steady-state value.
+        //
+        // The interval still sets the worst case: it is how much video is lost
+        // if an IDR ever does go missing, traded against the bitrate cost of
+        // sending keyframes more often.
+        let keyframeInterval = max(fps, 1)
         VTSessionSetProperty(s, key: kVTCompressionPropertyKey_MaxKeyFrameInterval,
                              value: keyframeInterval as CFNumber)
         VTSessionSetProperty(s, key: kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration,
@@ -320,7 +321,7 @@ public final class H264Encoder: @unchecked Sendable {
             // editor's log so encode latency can be read against Mikan's own
             // receive-side timing for the same frameSeq. `flags` is VideoToolbox's
             // VTEncodeInfoFlags for this frame (e.g. .frameDropped).
-            DebugLog.trace(
+            DebugLog.verboseTrace(
                 "H264Encoder",
                 "frameSeq=\(seq32) isKeyFrame=\(isKeyFrame) "
                     + "infoFlags=\(flags.rawValue) encodeLatencyMs=\(String(format: "%.1f", encodeLatencyMs))")
