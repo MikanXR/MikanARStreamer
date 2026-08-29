@@ -210,10 +210,12 @@ public final class H264Encoder: @unchecked Sendable {
         let newHeight = Int32(CVPixelBufferGetHeight(frame.colorPixelBuffer))
 
         if newWidth != _width || newHeight != _height {
-            // NSLog (not print): a mid-stream session recreation is a prime hitch
-            // suspect, so this must appear reliably/in real time on-device alongside
-            // the per-frame encode-latency diagnostic.
-            NSLog("[H264Encoder] Dimension change (\(_width)x\(_height) → \(newWidth)x\(newHeight)) — recreating session")
+            // DebugLog (not print): a mid-stream session recreation is a prime hitch
+            // suspect, so this must appear reliably/in real time on-device, and on
+            // the editor's timeline alongside its own receive-side lines.
+            DebugLog.warning(
+                "H264Encoder",
+                "Dimension change (\(_width)x\(_height) -> \(newWidth)x\(newHeight)) recreating session")
             // Reuses the bitrate/fps from the last start() call. Runs on _queue (the
             // same queue doEncode/doStop/doFlush use), so this doesn't need any extra
             // synchronization beyond what start()/doStop() already do. outputCallback
@@ -313,11 +315,15 @@ public final class H264Encoder: @unchecked Sendable {
 
         if let startTime {
             let encodeLatencyMs = (CACurrentMediaTime() - startTime) * 1000.0
-            // NSLog (not print): it flushes immediately and is thread-safe, so this
-            // per-frame diagnostic actually appears in real time on-device. `flags` is
-            // VideoToolbox's VTEncodeInfoFlags for this frame (e.g. .frameDropped).
-            NSLog("[H264Encoder] frameSeq=\(seq32) isKeyFrame=\(isKeyFrame) "
-                  + "infoFlags=\(flags.rawValue) encodeLatencyMs=\(String(format: "%.1f", encodeLatencyMs))")
+            // DebugLog (not print): it flushes immediately and is thread-safe, so this
+            // per-frame diagnostic appears in real time on-device, and it reaches the
+            // editor's log so encode latency can be read against Mikan's own
+            // receive-side timing for the same frameSeq. `flags` is VideoToolbox's
+            // VTEncodeInfoFlags for this frame (e.g. .frameDropped).
+            DebugLog.trace(
+                "H264Encoder",
+                "frameSeq=\(seq32) isKeyFrame=\(isKeyFrame) "
+                    + "infoFlags=\(flags.rawValue) encodeLatencyMs=\(String(format: "%.1f", encodeLatencyMs))")
         }
 
         let encoded = EncodedFrame(

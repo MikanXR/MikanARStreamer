@@ -215,6 +215,41 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         )
 
         setupStreamerCallbacks()
+        setupDebugCommands()
+    }
+
+    // MARK: - Debug channel
+
+    /// Register the commands `arkit send` can reach. Done once at construction
+    /// rather than per session, so the editor can query a session that has not
+    /// started yet and get an honest answer rather than an unknown command.
+    private nonisolated func setupDebugCommands() {
+        DebugChannel.shared.registerCommand("ping") { _ in ["pong"] }
+
+        DebugChannel.shared.registerCommand("stats") { [weak self] _ in
+            guard let self else { return ["session released"] }
+            return self.debugStatsLines()
+        }
+    }
+
+    /// One line per stat, matching the automation server's habit of replying in
+    /// flat "name value" lines that a script can split without parsing.
+    private func debugStatsLines() -> [String] {
+        let (framesCaptured, framesEncoded, framesDropped) = _stateLock.withLock {
+            (_framesCaptured, _framesEncoded, _framesDropped)
+        }
+
+        let streamer = currentStreamer
+
+        return [
+            "running \(_running)",
+            "framesCaptured \(framesCaptured)",
+            "framesEncoded \(framesEncoded)",
+            "framesDropped \(framesDropped)",
+            "packetsSent \(streamer.packetsSent)",
+            "bytesSent \(streamer.bytesSent)",
+            "sendErrors \(streamer.sendErrors)"
+        ]
     }
 
     // MARK: - Public API
@@ -244,6 +279,11 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
 
         // (Re)create the UDP streamer for this session's configured endpoint.
         recreateStreamer(host: config.host, basePort: config.basePort)
+
+        // Point the debug channel at the same host. Its listener is off by
+        // default on the editor side, so this usually just retries quietly in
+        // the background and costs nothing.
+        DebugChannel.shared.start(host: config.host)
 
         captureController.targetFPS = Double(config.fps)
 
@@ -290,6 +330,11 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
 
         // Cancel the UDP connection.
         videoStreamer.stop()
+
+        // The debug channel is deliberately left connected. Keeping it up across
+        // a stop lets the editor still query a stopped session and still receive
+        // diagnostics, which is exactly when they are wanted; it only shuts down
+        // with the app.
 
         _stateLock.withLock {
             _pendingPoses.removeAll()
