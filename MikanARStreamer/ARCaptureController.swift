@@ -95,6 +95,17 @@ final class ARCaptureController: NSObject, ARSessionDelegate, @unchecked Sendabl
         _session.currentFrame?.camera.trackingState ?? .notAvailable
     }
 
+    /// Transform applied to every emitted camera pose, or nil to emit ARKit's
+    /// own world poses unchanged.
+    ///
+    /// This is the single place the tracking origin is applied. `CapturedFrame`
+    /// is built here and nowhere else, so a pose cannot escape having been
+    /// converted, and nothing downstream needs to know an origin exists.
+    var originTransform: simd_float4x4? {
+        get { stateLock.withLock { _originTransform } }
+        set { stateLock.withLock { _originTransform = newValue } }
+    }
+
     // MARK: - Internal state
 
     private let _session = ARSession()
@@ -108,6 +119,9 @@ final class ARCaptureController: NSObject, ARSessionDelegate, @unchecked Sendabl
 
     private var lastEmitTime: CFAbsoluteTime = 0
     private var frameSeq: UInt32 = 0
+
+    /// Marker-relative origin, applied in the delegate. Guarded by `stateLock`.
+    private var _originTransform: simd_float4x4?
 
     // MARK: - Init / Lifecycle
 
@@ -174,11 +188,19 @@ final class ARCaptureController: NSObject, ARSessionDelegate, @unchecked Sendabl
         // --- Timestamp in microseconds ---
         let timestampUs = UInt64(frame.timestamp * 1_000_000)
 
+        // Express the pose relative to the tracking origin, when one is set.
+        // ARKit reports camera-to-world against an origin it chose arbitrarily at
+        // session start, so `originTransform` is the inverse of the marker's
+        // world transform and this composition yields camera-to-marker.
+        let cameraToWorld = frame.camera.transform
+        let origin = stateLock.withLock { _originTransform }
+        let transform = origin.map { $0 * cameraToWorld } ?? cameraToWorld
+
         let captured = CapturedFrame(
             frameSeq: seq,
             captureTimestampUs: timestampUs,
             colorPixelBuffer: frame.capturedImage,
-            transform: frame.camera.transform,
+            transform: transform,
             intrinsics: frame.camera.intrinsics,
             imageResolution: frame.camera.imageResolution
         )
