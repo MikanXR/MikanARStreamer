@@ -59,6 +59,14 @@ public final class DebugChannel: @unchecked Sendable {
     private var _readBuffer = Data()
     private var _commandHandlers: [String: CommandHandler] = [:]
 
+    /// Diagnostics emitted before the handshake completes, replayed once it does.
+    /// The interesting startup lines (chosen capture format, encoder settings)
+    /// are produced while this channel is still connecting, so without this they
+    /// would be dropped exactly when they are most wanted. Bounded because a
+    /// session that never connects must not accumulate forever.
+    private var _pendingLogLines: [String] = []
+    private static let maxPendingLogLines = 64
+
     /// Reconnect backoff. Starts short so a genuine drop recovers quickly, then
     /// grows to a cap so an editor that simply has the channel switched off
     /// costs almost nothing to keep trying.
@@ -107,8 +115,15 @@ public final class DebugChannel: @unchecked Sendable {
         let flattened = message.replacingOccurrences(of: "\n", with: " ")
 
         _queue.async {
-            guard self._handshakeComplete else { return }
-            self.sendLine("log \(level.rawValue) \(flattened)")
+            let line = "log \(level.rawValue) \(flattened)"
+            guard self._handshakeComplete else {
+                self._pendingLogLines.append(line)
+                if self._pendingLogLines.count > DebugChannel.maxPendingLogLines {
+                    self._pendingLogLines.removeFirst()
+                }
+                return
+            }
+            self.sendLine(line)
         }
     }
 
@@ -225,6 +240,10 @@ public final class DebugChannel: @unchecked Sendable {
             // with an error line and closes
             if line == "ok \(DebugChannel.protocolVersion)" {
                 _handshakeComplete = true
+                for pending in _pendingLogLines {
+                    sendLine(pending)
+                }
+                _pendingLogLines.removeAll()
             } else {
                 NSLog("[DebugChannel] Handshake refused: \(line)")
             }

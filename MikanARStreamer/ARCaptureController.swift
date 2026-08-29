@@ -71,14 +71,21 @@ final class ARCaptureController: NSObject, ARSessionDelegate, @unchecked Sendabl
     /// Target frames-per-second for emission throttling.
     /// Changes take effect immediately without restarting the session.
     var targetFPS: Double {
-        get { _targetFPS }
+        get { stateLock.withLock { _targetFPS } }
         set {
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                self.stateLock.withLock {
-                    self._targetFPS = newValue
-                    self.emitInterval = 1.0 / newValue
-                }
+            // Applied synchronously. Callers set this immediately before start(),
+            // and start() reads it during configuration() to choose the capture
+            // format - so deferring the write to a later main-queue turn meant
+            // that read saw the *previous* value. The format then never matched
+            // the requested rate: 60fps silently capped at 30 because a 30fps
+            // format was pinned, and 15fps still ran the camera at 30 and threw
+            // half the frames away, which is the waste selectVideoFormat exists
+            // to avoid. The lock makes this safe to set from any thread, so the
+            // hop bought nothing.
+            let safeFPS = max(newValue, 1.0)
+            stateLock.withLock {
+                _targetFPS = safeFPS
+                emitInterval = 1.0 / safeFPS
             }
         }
     }
@@ -181,7 +188,10 @@ final class ARCaptureController: NSObject, ARSessionDelegate, @unchecked Sendabl
         // behind ARKit's "resource constraints" warning).
         if let videoFormat = Self.selectVideoFormat(targetFPS: targetFPS) {
             config.videoFormat = videoFormat
-            print("[ARCaptureController] Video format: \(Int(videoFormat.imageResolution.width))x\(Int(videoFormat.imageResolution.height)) @ \(videoFormat.framesPerSecond)fps (emit target \(String(format: "%.0f", targetFPS))fps)")
+            DebugLog.info(
+                "ARCaptureController",
+                "Video format: \(Int(videoFormat.imageResolution.width))x\(Int(videoFormat.imageResolution.height)) "
+                    + "@ \(videoFormat.framesPerSecond)fps (emit target \(String(format: "%.0f", targetFPS))fps)")
         }
         return config
     }

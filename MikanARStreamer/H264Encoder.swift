@@ -196,7 +196,9 @@ public final class H264Encoder: @unchecked Sendable {
         _width = Int32(width)
         _height = Int32(height)
 
-        print("[H264Encoder] Session created: \(width)x\(height) @ \(bitrate)bps, keyframe every \(keyframeInterval)f")
+        DebugLog.info(
+            "H264Encoder",
+            "Session created: \(width)x\(height) @ \(bitrate)bps, keyframe every \(keyframeInterval)f")
     }
 
     // MARK: - Encode
