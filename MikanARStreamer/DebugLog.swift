@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Diagnostic logging that goes two places at once.
 ///
@@ -13,6 +14,24 @@ import Foundation
 /// normal case since the editor's listener is off by default, the line simply
 /// goes to NSLog alone.
 enum DebugLog {
+    /// Whether per-frame diagnostics are relayed. Off by default: one line per
+    /// frame fills the editor's 2000-line log ring in about a minute at 30fps,
+    /// evicting the editor's own diagnostics right when they are wanted. Toggle
+    /// it for the span of an experiment with `arkit send verbose on`.
+    private static let verboseState = OSAllocatedUnfairLock(initialState: false)
+
+    static var verbose: Bool {
+        get { verboseState.withLock { $0 } }
+        set { verboseState.withLock { $0 = newValue } }
+    }
+
+    /// A trace line emitted only while ``verbose`` is on. For per-frame output;
+    /// anything that fires once per session should use ``trace`` instead.
+    static func verboseTrace(_ category: String, _ message: String) {
+        guard verbose else { return }
+        emit(.trace, category, message)
+    }
+
     static func trace(_ category: String, _ message: String) {
         emit(.trace, category, message)
     }

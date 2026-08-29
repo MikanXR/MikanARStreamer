@@ -63,6 +63,7 @@ public final class DebugChannel: @unchecked Sendable {
     /// grows to a cap so an editor that simply has the channel switched off
     /// costs almost nothing to keep trying.
     private var _reconnectDelay: TimeInterval = 1.0
+    private var _reconnectPending = false
     private static let maxReconnectDelay: TimeInterval = 15.0
 
     private init() {}
@@ -124,7 +125,13 @@ public final class DebugChannel: @unchecked Sendable {
         _connection = connection
 
         connection.stateUpdateHandler = { [weak self] state in
-            guard let self else { return }
+            // Ignore anything from a connection we have already replaced. Without
+            // this, a drop that schedules two reconnects leaves an older
+            // NWConnection alive whose .ready fires onConnected(), which then
+            // sends the handshake through `_connection` - by now a different,
+            // not-yet-ready socket. The editor accepts a peer that never says
+            // hello and the channel wedges silently.
+            guard let self, self._connection === connection else { return }
             switch state {
             case .ready:
                 self.onConnected()
@@ -156,7 +163,10 @@ public final class DebugChannel: @unchecked Sendable {
     }
 
     private func scheduleReconnect() {
-        guard _running else { return }
+        // One drop can surface twice, from the state handler and from the receive
+        // completion. Collapsing them keeps a single connection attempt in flight.
+        guard _running, !_reconnectPending else { return }
+        _reconnectPending = true
 
         teardownConnection()
 
@@ -164,7 +174,9 @@ public final class DebugChannel: @unchecked Sendable {
         _reconnectDelay = min(_reconnectDelay * 2.0, DebugChannel.maxReconnectDelay)
 
         _queue.asyncAfter(deadline: .now() + delay) { [weak self] in
-            guard let self, self._running else { return }
+            guard let self else { return }
+            self._reconnectPending = false
+            guard self._running else { return }
             self.connect()
         }
     }
@@ -172,8 +184,12 @@ public final class DebugChannel: @unchecked Sendable {
     // MARK: - Receive
 
     private func receiveNext() {
-        _connection?.receive(minimumIncompleteLength: 1, maximumLength: 8192) { [weak self] data, _, isComplete, error in
-            guard let self else { return }
+        guard let connection = _connection else { return }
+
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) { [weak self] data, _, isComplete, error in
+            // Same staleness guard as the state handler: a superseded connection
+            // must not feed bytes into the live one's parser
+            guard let self, self._connection === connection else { return }
 
             if let data, !data.isEmpty {
                 self._readBuffer.append(data)

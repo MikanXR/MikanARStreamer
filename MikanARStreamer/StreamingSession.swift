@@ -226,6 +226,18 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     private nonisolated func setupDebugCommands() {
         DebugChannel.shared.registerCommand("ping") { _ in ["pong"] }
 
+        // Gates the per-frame encode-latency relay. Off by default so it cannot
+        // swamp the editor's log ring; turn it on only for the span of a run.
+        DebugChannel.shared.registerCommand("verbose") { argument in
+            switch argument {
+            case "on": DebugLog.verbose = true
+            case "off": DebugLog.verbose = false
+            case "": break
+            default: return ["usage: verbose [on|off]"]
+            }
+            return ["verbose \(DebugLog.verbose ? "on" : "off")"]
+        }
+
         DebugChannel.shared.registerCommand("stats") { [weak self] _ in
             guard let self else { return ["session released"] }
             return self.debugStatsLines()

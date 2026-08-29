@@ -21,6 +21,23 @@ struct SettingsView: View {
     /// Presents the "camera access needed" alert when permission is denied.
     @State private var showPermissionAlert = false
 
+    /// Guards the autostart so it runs at most once per launch, since a view's
+    /// task can be re-run when the view is recreated.
+    @State private var hasAutostarted = false
+
+    /// Whether this launch asked to start streaming without a tap, set by
+    /// `-autostart 1` on the command line. UserDefaults exposes launch arguments
+    /// through its argument domain, which is also why the persisted settings can
+    /// be overridden the same way, so an automation host can drive a whole run:
+    ///
+    ///     -settings.host 192.168.1.80 -settings.basePort 27015 -autostart 1
+    ///
+    /// The override lasts only for that launch and does not rewrite what is
+    /// stored, so it cannot silently change the settings shown next time.
+    private var autostartRequested: Bool {
+        UserDefaults.standard.bool(forKey: "autostart")
+    }
+
     // MARK: - Derived state
 
     /// Whether a session is currently active (connecting or streaming). Editing is
@@ -49,6 +66,14 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("Mikan AR Streamer")
+            .task {
+                // Goes through toggleConnection so autostart takes the same
+                // camera-permission path a tap does, rather than starting a
+                // session ARKit would silently refuse to run.
+                guard autostartRequested, !hasAutostarted, !isActive else { return }
+                hasAutostarted = true
+                toggleConnection()
+            }
             .alert("Camera Access Needed", isPresented: $showPermissionAlert) {
                 Button("Open Settings") { openAppSettings() }
                 Button("Cancel", role: .cancel) {}
