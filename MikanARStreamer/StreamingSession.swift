@@ -1,6 +1,7 @@
 import ARKit
 import CoreMedia
 import Foundation
+import QuartzCore
 import SwiftUI
 import os
 
@@ -260,7 +261,9 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
             "framesDropped \(framesDropped)",
             "packetsSent \(streamer.packetsSent)",
             "bytesSent \(streamer.bytesSent)",
-            "sendErrors \(streamer.sendErrors)"
+            "sendErrors \(streamer.sendErrors)",
+            "queueDelayMaxMs \(String(format: "%.1f", streamer.maxQueueDelayMs))",
+            "queueDelayMeanMs \(String(format: "%.2f", streamer.meanQueueDelayMs))"
         ]
     }
 
@@ -521,11 +524,34 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
             return recorded
         }
 
+        // Send-path timing for the once-per-keyframe stall investigation. The wire
+        // shows the phone pausing ~60ms around each keyframe while encode timing
+        // stays even, so the question is what happens between the encoder handing
+        // this frame over and its packets reaching the socket. enqueueMs is only
+        // the cost of queueing onto the streamer serial queue; the wait for a send
+        // to actually issue shows up in that streamer queue-delay statistics.
+        let handleStart = CACurrentMediaTime()
+        let sinceLastFrameMs = _lastHandleEncodedTime > 0 ? (handleStart - _lastHandleEncodedTime) * 1000.0 : 0
+        _lastHandleEncodedTime = handleStart
+
         let streamer = currentStreamer
         let rtpPackets = packetizer.packetize(encoded, pose: pose)
+        let packetizeMs = (CACurrentMediaTime() - handleStart) * 1000.0
+
+        let sendStart = CACurrentMediaTime()
         for rtpPacket in rtpPackets {
             streamer.send(rtpPacket)
         }
+        let enqueueMs = (CACurrentMediaTime() - sendStart) * 1000.0
+
+        DebugLog.verboseTrace(
+            "StreamingSession",
+            "frameSeq=\(frameSeq) key=\(encoded.isKeyFrame) packets=\(rtpPackets.count) "
+                + "sinceLastMs=\(String(format: "%.1f", sinceLastFrameMs)) "
+                + "packetizeMs=\(String(format: "%.1f", packetizeMs)) "
+                + "enqueueMs=\(String(format: "%.1f", enqueueMs)) "
+                + "qDelayMaxMs=\(String(format: "%.1f", streamer.maxQueueDelayMs)) "
+                + "qDelayMeanMs=\(String(format: "%.2f", streamer.meanQueueDelayMs))")
         // Stats are published by the 2 Hz timer, not per encoded frame.
     }
 
@@ -535,6 +561,10 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     /// Guarded by `_stateLock` — written on the main thread in `start()`, read/written
     /// on `_frameQueue` in `processFrame`.
     private var _encoderInitialized: Bool = false
+
+    /// When handleEncodedFrame last ran, for the send-path timing diagnostic.
+    /// Only touched on VideoToolbox's output-callback thread.
+    private var _lastHandleEncodedTime: CFTimeInterval = 0
 
     // MARK: - Streamer lifecycle
 

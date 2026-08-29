@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import QuartzCore
 
 /// Connection status reported by a ``UDPStreamer``.
 public enum UDPStreamerState: Sendable, Equatable {
@@ -68,6 +69,12 @@ public final class UDPStreamer: @unchecked Sendable {
     public var bytesSent: UInt64 { _queue.sync { _bytesSent } }
     /// Total sends that failed in the `NWConnection` completion callback.
     public var sendErrors: UInt64 { _queue.sync { _sendErrors } }
+    /// Worst datagram queue wait seen so far, in milliseconds.
+    public var maxQueueDelayMs: Double { _queue.sync { _maxQueueDelayMs } }
+    /// Mean datagram queue wait so far, in milliseconds.
+    public var meanQueueDelayMs: Double {
+        _queue.sync { _queueDelaySamples > 0 ? _totalQueueDelayMs / Double(_queueDelaySamples) : 0 }
+    }
 
     // MARK: - Internal
 
@@ -83,6 +90,12 @@ public final class UDPStreamer: @unchecked Sendable {
         }
         return conn
     }()
+
+    /// Longest and mean wait between `send()` enqueueing a datagram and the send
+    /// actually being issued on `_queue`. Guarded like the other counters.
+    private var _maxQueueDelayMs: Double = 0
+    private var _totalQueueDelayMs: Double = 0
+    private var _queueDelaySamples: UInt64 = 0
 
     private var _packetsSent: UInt64 = 0
     private var _bytesSent: UInt64 = 0
@@ -125,10 +138,29 @@ public final class UDPStreamer: @unchecked Sendable {
     public func send(_ data: Data) {
         let dataCopy = data
         let port = self.port
+
+        // Timestamped at enqueue so doSend can report how long this datagram sat
+        // behind others on _queue. Sends are serialized there, so a keyframe that
+        // enqueues hundreds of packets at once delays everything behind it - which
+        // is what a once-per-keyframe gap on the wire would look like from here.
+        let enqueuedAt = CACurrentMediaTime()
+
         _queue.async { @Sendable [weak self] in
             guard let self else { return }
+            self.noteDequeued(enqueuedAt)
             self.doSend(dataCopy, port: port)
         }
+    }
+
+    /// Fold one datagram's queue wait into the send-backlog statistics.
+    /// Already on _queue, so these are unsynchronized by design.
+    private func noteDequeued(_ enqueuedAt: CFTimeInterval) {
+        let delayMs = (CACurrentMediaTime() - enqueuedAt) * 1000.0
+        if delayMs > _maxQueueDelayMs {
+            _maxQueueDelayMs = delayMs
+        }
+        _totalQueueDelayMs += delayMs
+        _queueDelaySamples &+= 1
     }
 
     private nonisolated func doSend(_ data: Data, port: UInt16) {
