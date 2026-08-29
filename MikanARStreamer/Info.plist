@@ -19,12 +19,18 @@
 	<key>CFBundleVersion</key>
 	<string>1</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Mikan AR Streamer uses the camera and LiDAR scanner to capture real-world depth data for augmented reality streaming.</string>
+	<string>Mikan AR Streamer uses the camera to capture video and track camera pose for augmented reality streaming.</string>
 	<key>NSMotionUsageDescription</key>
 	<string>Mikan AR Streamer uses device motion data to track camera pose for AR streaming.</string>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
+	<!-- Without this the app gets a legacy 480x320-point compatibility window
+	     letterboxed onto the real screen, which insets the whole UI from the
+	     physical edges. An empty dictionary is enough to opt into the full
+	     screen; there is no launch artwork to configure. -->
+	<key>UILaunchScreen</key>
+	<dict/>
 </dict>
 </plist>

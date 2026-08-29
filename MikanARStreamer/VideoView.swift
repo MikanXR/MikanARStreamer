@@ -139,12 +139,26 @@ struct VideoView: View {
         VStack {
             Spacer()
             HStack {
+                // Width-limited so it cannot reach across into the status bar.
+                // The rows inside put a Spacer between label and value, so left
+                // unconstrained this panel grows to the full width of the screen
+                // and swallows the controls, including pause.
                 StatsOverlayView(stats: session.stats)
+                    .frame(maxWidth: 300, alignment: .leading)
                 Spacer()
             }
         }
-        .padding(12)
+        .padding(.horizontal, 12)
+        .padding(.top, 12)
+        // Clear ARKit's own statistics strip. SceneKit draws it at a fixed height
+        // across the bottom of the view and exposes no way to resize or move it,
+        // so the only way for both to be readable is to sit above it.
+        .padding(.bottom, Self.arkitStatisticsBarHeight + 12)
     }
+
+    /// Measured from a device capture: SceneKit's statistics HUD is a fixed strip
+    /// along the bottom edge, roughly this tall in points regardless of content.
+    private static let arkitStatisticsBarHeight: CGFloat = 40
 
     // MARK: - Lifecycle
 
