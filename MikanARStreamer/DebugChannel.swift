@@ -79,10 +79,27 @@ public final class DebugChannel: @unchecked Sendable {
     // MARK: - Lifecycle
 
     /// Begin connecting, and keep reconnecting until ``stop()``.
+    ///
+    /// Point the channel at an editor and keep it there. Safe to call repeatedly
+    /// with the same endpoint, which is what lets the app call it whenever the
+    /// preview comes up rather than only when streaming starts.
+    ///
+    /// A different host or port while already running re-points immediately.
+    /// Without that the existing connection, which is to the old address, would
+    /// survive until it happened to drop, so editing the host in settings would
+    /// appear to do nothing for an unbounded stretch.
     public func start(host: String, port: UInt16 = DebugChannel.defaultPort) {
         _queue.async {
+            let endpointChanged = self._running && (self._host != host || self._port != port)
             self._host = host
             self._port = port
+
+            if endpointChanged {
+                self.teardownConnection()
+                self._reconnectDelay = 1.0
+                self.connect()
+                return
+            }
 
             guard !self._running else { return }
             self._running = true

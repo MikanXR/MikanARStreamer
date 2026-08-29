@@ -197,6 +197,16 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     /// thread (`start()`/`stop()`), so unlike the fields above this needs no lock.
     private var _running: Bool = false
 
+    /// Whether AR capture is running, which is now independent of `_running`: the
+    /// live preview keeps the camera on while streaming is stopped. Main thread
+    /// only, same as `_running`.
+    private var _capturing: Bool = false
+
+    /// Capture rate to use while previewing. `start(config:)` overrides it for the
+    /// duration of a session; kept here so `startCapture` before any session still
+    /// picks the user's configured rate rather than the 30fps default.
+    private var currentTargetFPS: Int = SettingsDefault.fps.rawValue
+
     // MARK: - Init
 
     /// - Parameters carry the *initial* streamer host/port. These are overridden by
@@ -295,11 +305,11 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         // (Re)create the UDP streamer for this session's configured endpoint.
         recreateStreamer(host: config.host, basePort: config.basePort)
 
-        // Point the debug channel at the same host. Its listener is off by
-        // default on the editor side, so this usually just retries quietly in
-        // the background and costs nothing.
-        DebugChannel.shared.start(host: config.host)
-
+        // The debug channel is pointed at the host by connectDebugChannel, which
+        // the video view calls as soon as it has one. Starting it here as well
+        // would mean the editor could only reach a phone that was already
+        // streaming, which is the opposite of when diagnostics are wanted.
+        currentTargetFPS = config.fps
         captureController.targetFPS = Double(config.fps)
 
         // The encoder session itself is created lazily on the first frame, once the
@@ -319,11 +329,51 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
             self?.enqueueFrame(frame)
         }
 
-        // Start AR capture.
-        captureController.start()
+        // Capture is not started here. It follows the live preview's lifetime
+        // rather than the session's (see startCapture), because the video view
+        // shows a feed before anything is connected. Streaming attaches and
+        // detaches the consumer above; the camera keeps running either way.
+        // Re-run the config so the format matches this session's frame rate,
+        // which selectVideoFormat pins when the session runs.
+        if _capturing {
+            captureController.start()
+        }
 
         startStatsTimer()
         updateConnectionStatus()
+    }
+
+    // MARK: - Capture lifetime
+
+    /// Start AR capture independently of streaming, so the live preview has
+    /// frames before a connection exists. Safe to call repeatedly.
+    public func startCapture() {
+        guard !_capturing else { return }
+        _capturing = true
+        captureController.targetFPS = Double(currentTargetFPS)
+        captureController.start()
+    }
+
+    /// Stop AR capture. Streaming, if running, is stopped first: it has nothing
+    /// to encode without frames, and leaving it running would report a healthy
+    /// session that silently delivers nothing.
+    public func stopCapture() {
+        guard _capturing else { return }
+        if _running {
+            stop()
+        }
+        _capturing = false
+        captureController.stop()
+    }
+
+    /// Apply a capture frame rate while previewing but not streaming. ARKit pins
+    /// a capture format when the session runs (`selectVideoFormat`), so a change
+    /// only takes effect by re-running the configuration.
+    public func updatePreviewFPS(_ fps: Int) {
+        currentTargetFPS = fps
+        guard _capturing, !_running else { return }
+        captureController.targetFPS = Double(fps)
+        captureController.start()
     }
 
     /// Stop the streaming session. Drains in-flight work and resets state.
@@ -333,8 +383,9 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
 
         stopStatsTimer()
 
-        // Stop AR capture first — no more frames will arrive.
-        captureController.stop()
+        // Detach the consumer but leave capture running: the live preview owns
+        // the camera's lifetime now (see startCapture), and tearing the session
+        // down here would blank the view every time streaming is paused.
         captureController.onFrameCaptured = { _ in }
 
         // Flush and tear down the encoder — delivers any in-flight frames before
@@ -362,6 +413,24 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     /// Return the underlying ARSession for overlay views.
     public func arSession() -> ARSession {
         captureController.session()
+    }
+
+    /// Re-seat the tracking origin. No-op while capture is stopped, since there is
+    /// no session to reset and starting one here would turn the camera on behind
+    /// the view's back.
+    public func recenter() {
+        guard _capturing else { return }
+        captureController.recenter()
+    }
+
+    /// Point the debug channel at the editor. Independent of streaming so the
+    /// editor can reach a phone that is previewing but not connected, which is a
+    /// normal state now and the one where diagnostics are most useful. Retrying
+    /// against a disabled listener is the expected case and stays quiet.
+    public func connectDebugChannel(host: String) {
+        let trimmed = host.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        DebugChannel.shared.start(host: trimmed)
     }
 
     // MARK: - Stats sampling (2 Hz)

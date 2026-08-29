@@ -1,15 +1,21 @@
 import SwiftUI
 import UIKit
 
-/// User-facing configuration screen (Ticket A11).
+/// Configuration sheet presented over the live video.
 ///
-/// All fields persist via `@AppStorage`. The Connect/Disconnect button drives the
-/// injected ``StreamingSession``, and a colored indicator reflects `connectionStatus`.
+/// All fields persist via `@AppStorage`. Connecting, disconnecting and the
+/// connection indicator live in ``StatusBarView`` over the video rather than
+/// here, so this screen is only settings and there is one place that owns the
+/// session's lifecycle.
 ///
-/// - Note: Per the ticket's chosen edge-case handling, fields are **disabled while a
-///   session is active** — changing configuration requires disconnecting first.
+/// - Note: Fields that define the stream are **disabled while a session is
+///   active** — changing them requires disconnecting first.
 struct SettingsView: View {
     @ObservedObject var session: StreamingSession
+
+    /// Invoked when the user dismisses with Done, which is also what marks the
+    /// app as configured so the sheet is not offered again on launch.
+    let onDone: () -> Void
 
     // MARK: - Persisted settings
 
@@ -17,26 +23,9 @@ struct SettingsView: View {
     @AppStorage(SettingsKey.basePort) private var basePort: Int = SettingsDefault.basePort
     @AppStorage(SettingsKey.bitrate) private var bitrate: BitratePreset = SettingsDefault.bitrate
     @AppStorage(SettingsKey.fps) private var fps: TargetFPS = SettingsDefault.fps
-
-    /// Presents the "camera access needed" alert when permission is denied.
-    @State private var showPermissionAlert = false
-
-    /// Guards the autostart so it runs at most once per launch, since a view's
-    /// task can be re-run when the view is recreated.
-    @State private var hasAutostarted = false
-
-    /// Whether this launch asked to start streaming without a tap, set by
-    /// `-autostart 1` on the command line. UserDefaults exposes launch arguments
-    /// through its argument domain, which is also why the persisted settings can
-    /// be overridden the same way, so an automation host can drive a whole run:
-    ///
-    ///     -settings.host 192.168.1.80 -settings.basePort 27015 -autostart 1
-    ///
-    /// The override lasts only for that launch and does not rewrite what is
-    /// stored, so it cannot silently change the settings shown next time.
-    private var autostartRequested: Bool {
-        UserDefaults.standard.bool(forKey: "autostart")
-    }
+    @AppStorage(SettingsKey.showFeaturePoints) private var showFeaturePoints: Bool =
+        SettingsDefault.showFeaturePoints
+    @AppStorage(SettingsKey.showStatistics) private var showStatistics: Bool = SettingsDefault.showStatistics
 
     // MARK: - Derived state
 
@@ -56,30 +45,23 @@ struct SettingsView: View {
             Form {
                 connectionSection
                 streamSection
-                controlSection
+                overlaySection
                 if isActive {
-                    Section("Telemetry") {
-                        StatsOverlayView(stats: session.stats)
-                            .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
-                            .listRowBackground(Color.clear)
+                    Section {
+                        Text("Disconnect to change the stream settings.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
                     }
                 }
             }
-            .navigationTitle("Mikan AR Streamer")
-            .task {
-                // Goes through toggleConnection so autostart takes the same
-                // camera-permission path a tap does, rather than starting a
-                // session ARKit would silently refuse to run.
-                guard autostartRequested, !hasAutostarted, !isActive else { return }
-                hasAutostarted = true
-                toggleConnection()
-            }
-            .alert("Camera Access Needed", isPresented: $showPermissionAlert) {
-                Button("Open Settings") { openAppSettings() }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Mikan AR Streamer needs camera access to capture the AR scene. "
-                     + "Enable it in Settings, then try connecting again.")
+            .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done", action: onDone)
+                        .fontWeight(.semibold)
+                        .disabled(!hostIsValid)
+                }
             }
         }
     }
@@ -130,87 +112,17 @@ struct SettingsView: View {
         .disabled(isActive)
     }
 
-    private var controlSection: some View {
-        Section {
-            statusRow
-            Button(action: toggleConnection) {
-                Text(isActive ? "Disconnect" : "Connect")
-                    .frame(maxWidth: .infinity)
-                    .fontWeight(.semibold)
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(isActive ? .red : .blue)
-            .disabled(!isActive && !hostIsValid)
+    /// ARKit's own debug overlays, plus the session telemetry card. Safe to change
+    /// mid-session, unlike the stream settings above, since they only affect what
+    /// is drawn over the preview.
+    private var overlaySection: some View {
+        Section("Overlays") {
+            Toggle("Feature Points", isOn: $showFeaturePoints)
+            Toggle("Statistics", isOn: $showStatistics)
         }
-    }
-
-    private var statusRow: some View {
-        HStack(spacing: 10) {
-            Circle()
-                .fill(statusColor)
-                .frame(width: 12, height: 12)
-            Text(statusText)
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    // MARK: - Status presentation
-
-    private var statusColor: Color {
-        switch session.connectionStatus {
-        case .stopped: return .gray
-        case .connecting: return .yellow
-        case .ready: return .green
-        case .failed: return .red
-        }
-    }
-
-    private var statusText: String {
-        switch session.connectionStatus {
-        case .stopped: return "Disconnected"
-        case .connecting: return "Connecting…"
-        case .ready: return "Streaming"
-        case .failed(let reason): return "Failed: \(reason)"
-        }
-    }
-
-    // MARK: - Actions
-
-    private func toggleConnection() {
-        if isActive {
-            session.stop()
-            return
-        }
-
-        // Gate on camera permission — ARKit fails silently without it.
-        switch ARCaptureController.cameraAuthorization() {
-        case .authorized:
-            startSession()
-        case .notDetermined:
-            ARCaptureController.requestCameraAccess { granted in
-                if granted { startSession() } else { showPermissionAlert = true }
-            }
-        case .denied:
-            showPermissionAlert = true
-        }
-    }
-
-    private func startSession() {
-        let settings = AppSettings(
-            host: host,
-            basePort: basePort,
-            bitrate: bitrate,
-            fps: fps
-        )
-        session.start(config: settings.streamingConfig)
-    }
-
-    private func openAppSettings() {
-        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
-        UIApplication.shared.open(url)
     }
 }
 
 #Preview {
-    SettingsView(session: StreamingSession())
+    SettingsView(session: StreamingSession(), onDone: {})
 }

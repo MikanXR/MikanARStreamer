@@ -10,7 +10,6 @@
 		A1000101 /* MikanARStreamerApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000001 /* MikanARStreamerApp.swift */; };
 		A1000102 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000002 /* ContentView.swift */; };
 		A1000103 /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000003 /* AppState.swift */; };
-		A1000104 /* CapabilityCheckView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000004 /* CapabilityCheckView.swift */; };
 		A1000105 /* ARCaptureController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000007 /* ARCaptureController.swift */; };
 		A1000110 /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A1000010 /* UIKit.framework */; };
 		A1000111 /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A1000011 /* SwiftUI.framework */; };
@@ -31,6 +30,9 @@
 		A1000130 /* H264SPSRewriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000032 /* H264SPSRewriter.swift */; };
 		A1000131 /* H264SPSRewriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000032 /* H264SPSRewriter.swift */; };
 		A1000132 /* H264SPSRewriterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000033 /* H264SPSRewriterTests.swift */; };
+		A1000140 /* CameraPreviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000034 /* CameraPreviewView.swift */; };
+		A1000141 /* StatusBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000035 /* StatusBarView.swift */; };
+		A1000142 /* VideoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000036 /* VideoView.swift */; };
 		A1000128 /* AppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100001B /* AppSettings.swift */; };
 		A1000129 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100001C /* SettingsView.swift */; };
 		A100012A /* StatsOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100001D /* StatsOverlayView.swift */; };
@@ -46,7 +48,6 @@
 		A1000001 /* MikanARStreamerApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MikanARStreamerApp.swift; sourceTree = "<group>"; };
 		A1000002 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		A1000003 /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppState.swift; sourceTree = "<group>"; };
-		A1000004 /* CapabilityCheckView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapabilityCheckView.swift; sourceTree = "<group>"; };
 		A1000005 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A1000006 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A1000007 /* ARCaptureController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ARCaptureController.swift; sourceTree = "<group>"; };
@@ -67,6 +68,9 @@
 		A100001A /* H264RTPPacketizerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = H264RTPPacketizerTests.swift; sourceTree = "<group>"; };
 		A1000032 /* H264SPSRewriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = H264SPSRewriter.swift; sourceTree = "<group>"; };
 		A1000033 /* H264SPSRewriterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = H264SPSRewriterTests.swift; sourceTree = "<group>"; };
+		A1000034 /* CameraPreviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPreviewView.swift; sourceTree = "<group>"; };
+		A1000035 /* StatusBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusBarView.swift; sourceTree = "<group>"; };
+		A1000036 /* VideoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoView.swift; sourceTree = "<group>"; };
 		A100001B /* AppSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSettings.swift; sourceTree = "<group>"; };
 		A100001C /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		A100001D /* StatsOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatsOverlayView.swift; sourceTree = "<group>"; };
@@ -117,8 +121,10 @@
 			children = (
 				A1000001 /* MikanARStreamerApp.swift */,
 				A1000002 /* ContentView.swift */,
+				A1000034 /* CameraPreviewView.swift */,
+				A1000035 /* StatusBarView.swift */,
+				A1000036 /* VideoView.swift */,
 				A1000003 /* AppState.swift */,
-				A1000004 /* CapabilityCheckView.swift */,
 				A100001B /* AppSettings.swift */,
 				A100001C /* SettingsView.swift */,
 				A100001D /* StatsOverlayView.swift */,
@@ -256,8 +262,10 @@
 			files = (
 				A1000101 /* MikanARStreamerApp.swift in Sources */,
 				A1000102 /* ContentView.swift in Sources */,
+				A1000140 /* CameraPreviewView.swift in Sources */,
+				A1000141 /* StatusBarView.swift in Sources */,
+				A1000142 /* VideoView.swift in Sources */,
 				A1000103 /* AppState.swift in Sources */,
-				A1000104 /* CapabilityCheckView.swift in Sources */,
 				A1000105 /* ARCaptureController.swift in Sources */,
 				A1000123 /* H264Encoder.swift in Sources */,
 				A100012C /* DebugLog.swift in Sources */,

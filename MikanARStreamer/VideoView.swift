@@ -1,0 +1,206 @@
+import SwiftUI
+import UIKit
+
+/// The app's main screen: a live camera feed with the session controls overlaid.
+///
+/// This view owns the camera's lifetime. `StreamingSession` no longer starts AR
+/// capture when streaming starts, so the preview runs from the moment this view
+/// appears and streaming is only attached and detached on top of it.
+struct VideoView: View {
+    @ObservedObject var session: StreamingSession
+
+    @AppStorage(SettingsKey.host) private var host: String = SettingsDefault.host
+    @AppStorage(SettingsKey.basePort) private var basePort: Int = SettingsDefault.basePort
+    @AppStorage(SettingsKey.bitrate) private var bitrate: BitratePreset = SettingsDefault.bitrate
+    @AppStorage(SettingsKey.fps) private var fps: TargetFPS = SettingsDefault.fps
+    @AppStorage(SettingsKey.configured) private var configured: Bool = SettingsDefault.configured
+    @AppStorage(SettingsKey.showFeaturePoints) private var showFeaturePoints: Bool =
+        SettingsDefault.showFeaturePoints
+    @AppStorage(SettingsKey.showStatistics) private var showStatistics: Bool = SettingsDefault.showStatistics
+
+    @State private var showSettings = false
+    @State private var showPermissionAlert = false
+    /// Guards autostart so it runs at most once per launch, since a view's task
+    /// can re-run when the view is recreated.
+    @State private var hasAutostarted = false
+
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    private var isLandscape: Bool { verticalSizeClass == .compact }
+
+    /// Whether a session is active (connecting or streaming), which is what the
+    /// play/pause control reflects.
+    private var isActive: Bool {
+        switch session.connectionStatus {
+        case .connecting, .ready: return true
+        case .stopped, .failed: return false
+        }
+    }
+
+    /// Whether this launch asked to start streaming without a tap, set by
+    /// `-autostart 1` on the command line. UserDefaults exposes launch arguments
+    /// through its argument domain, which is also why the persisted settings can
+    /// be overridden the same way, so an automation host can drive a whole run:
+    ///
+    ///     -settings.host 192.168.1.80 -settings.basePort 27015 -autostart 1
+    ///
+    /// The override lasts only for that launch and does not rewrite what is
+    /// stored, so it cannot silently change the settings shown next time. This
+    /// lives here rather than in the settings screen because the video view is
+    /// the root now, and settings may never be presented at all.
+    private var autostartRequested: Bool {
+        UserDefaults.standard.bool(forKey: "autostart")
+    }
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+
+            CameraPreviewView(
+                session: session.arSession(),
+                showFeaturePoints: showFeaturePoints,
+                showStatistics: showStatistics
+            )
+            .ignoresSafeArea()
+
+            statusBarOverlay
+
+            if isActive && showStatistics {
+                telemetryOverlay
+            }
+        }
+        .task {
+            // Reachable by the editor whenever the app is up, not only while
+            // streaming. Its listener is off by default, so this usually just
+            // retries quietly in the background and costs nothing.
+            session.connectDebugChannel(host: host)
+            startPreview()
+
+            // Autostart deliberately runs even when settings have never been
+            // saved: an automation launch passes host and port as arguments and
+            // would otherwise sit behind the first-run settings sheet forever.
+            guard autostartRequested, !hasAutostarted, !isActive else { return }
+            hasAutostarted = true
+            toggleConnection()
+        }
+        .onChange(of: host) { newValue in
+            // Follow the editor when it moves, rather than staying pointed at
+            // the old address until the connection happens to drop.
+            session.connectDebugChannel(host: newValue)
+        }
+        .onChange(of: fps) { newValue in
+            // ARKit pins a capture format when the session runs, so a rate change
+            // only reaches the camera by re-running the configuration. The
+            // single-parameter form is the one available on the iOS 16
+            // deployment target.
+            session.updatePreviewFPS(newValue.rawValue)
+        }
+        .sheet(isPresented: $showSettings) {
+            SettingsView(session: session, onDone: {
+                configured = true
+                showSettings = false
+            })
+        }
+        .alert("Camera Access Needed", isPresented: $showPermissionAlert) {
+            Button("Open Settings") { openAppSettings() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Mikan AR Streamer needs camera access to capture the AR scene. "
+                 + "Enable it in Settings, then try connecting again.")
+        }
+    }
+
+    // MARK: - Overlays
+
+    private var statusBarOverlay: some View {
+        let bar = StatusBarView(
+            status: session.connectionStatus,
+            isActive: isActive,
+            onSettings: { showSettings = true },
+            onRecenter: { session.recenter() },
+            onToggleConnection: toggleConnection
+        )
+
+        return VStack {
+            if isLandscape {
+                HStack {
+                    Spacer()
+                    bar
+                }
+            } else {
+                bar
+                Spacer()
+            }
+        }
+        .padding(12)
+    }
+
+    private var telemetryOverlay: some View {
+        VStack {
+            Spacer()
+            HStack {
+                StatsOverlayView(stats: session.stats)
+                Spacer()
+            }
+        }
+        .padding(12)
+    }
+
+    // MARK: - Lifecycle
+
+    /// Bring up the live preview, requesting camera access if it has not been
+    /// asked for yet. ARKit fails silently without it, so an unauthorized start
+    /// would leave a black screen with no explanation.
+    private func startPreview() {
+        switch ARCaptureController.cameraAuthorization() {
+        case .authorized:
+            session.startCapture()
+            presentSettingsOnFirstRun()
+        case .notDetermined:
+            ARCaptureController.requestCameraAccess { granted in
+                if granted {
+                    session.startCapture()
+                    presentSettingsOnFirstRun()
+                } else {
+                    showPermissionAlert = true
+                }
+            }
+        case .denied:
+            showPermissionAlert = true
+        }
+    }
+
+    /// Offer settings once, after the preview is up so the sheet appears over a
+    /// live feed rather than a black screen. Skipped for automation launches,
+    /// which supply their configuration as arguments.
+    private func presentSettingsOnFirstRun() {
+        guard !configured, !autostartRequested else { return }
+        showSettings = true
+    }
+
+    // MARK: - Actions
+
+    private func toggleConnection() {
+        if isActive {
+            session.stop()
+            return
+        }
+
+        // Capture may not be running yet if permission was only just granted, and
+        // streaming without it would report a healthy session delivering nothing.
+        session.startCapture()
+
+        guard AppSettings.isValidHost(host) else {
+            showSettings = true
+            return
+        }
+
+        let settings = AppSettings(host: host, basePort: basePort, bitrate: bitrate, fps: fps)
+        session.start(config: settings.streamingConfig)
+    }
+
+    private func openAppSettings() {
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        UIApplication.shared.open(url)
+    }
+}

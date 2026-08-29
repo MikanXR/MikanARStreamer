@@ -68,6 +68,13 @@ enum SettingsKey {
     static let basePort = "settings.basePort"
     static let bitrate = "settings.bitrate"
     static let fps = "settings.fps"
+    /// Set once the user has dismissed the settings sheet, so it is offered on
+    /// first run only. Deliberately not inferred from `host` differing from its
+    /// default, which would reopen settings for anyone whose Mikan host really
+    /// is the default address.
+    static let configured = "settings.configured"
+    static let showFeaturePoints = "settings.showFeaturePoints"
+    static let showStatistics = "settings.showStatistics"
 }
 
 // MARK: - Defaults
@@ -78,6 +85,11 @@ enum SettingsDefault {
     static let basePort = 27015
     static let bitrate = BitratePreset.medium
     static let fps = TargetFPS.fps30
+    static let configured = false
+    /// ARKit's own debug overlays, on by default because the live view exists to
+    /// show whether tracking is healthy before anything is streamed.
+    static let showFeaturePoints = true
+    static let showStatistics = true
 }
 
 // MARK: - Settings snapshot → StreamingConfig

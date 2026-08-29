@@ -127,6 +127,18 @@ final class ARCaptureController: NSObject, ARSessionDelegate, @unchecked Sendabl
         lastEmitTime = 0
     }
 
+    /// Move the world origin to the device's current pose.
+    ///
+    /// This is the origin control available without marker detection: ARKit picks
+    /// an arbitrary origin when a session starts, and resetting tracking re-seats
+    /// it wherever the phone is now. Once marker scanning lands this becomes a
+    /// rescan of the marker instead, which anchors to a fixed physical point
+    /// rather than to wherever the operator happened to be standing.
+    func recenter() {
+        _session.run(configuration(), options: [.resetTracking, .removeExistingAnchors])
+        lastEmitTime = 0
+    }
+
     /// Return the underlying session (for overlay views, etc.).
     func session() -> ARSession {
         _session

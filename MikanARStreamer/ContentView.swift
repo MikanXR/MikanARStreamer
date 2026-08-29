@@ -4,7 +4,7 @@ struct ContentView: View {
     @EnvironmentObject private var appState: AppState
 
     var body: some View {
-        SettingsView(session: appState.streamingSession)
+        VideoView(session: appState.streamingSession)
     }
 }
 

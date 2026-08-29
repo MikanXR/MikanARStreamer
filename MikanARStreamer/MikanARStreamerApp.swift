@@ -5,46 +5,32 @@ import UIKit
 @main
 struct MikanARStreamerApp: App {
     @StateObject private var appState = AppState.shared
-    @State private var lidarSupported: Bool = false
-    @State private var hasChecked = false
 
     var body: some Scene {
         WindowGroup {
-            Group {
-                if hasChecked {
-                    if lidarSupported {
-                        ContentView()
-                            .environmentObject(appState)
-                    } else {
-                        CapabilityCheckView()
+            // No capability gate. Streaming needs world tracking and a camera,
+            // neither of which requires LiDAR: depth was dropped from the wire
+            // protocol, so gating on scene depth only excluded devices that can
+            // do everything this app now asks of them. ARKit support itself is
+            // effectively universal on the deployment target.
+            ContentView()
+                .environmentObject(appState)
+                .onReceive(NotificationCenter.default.publisher(
+                    for: UIApplication.willResignActiveNotification)) { _ in
+                    // ARKit sessions don't run backgrounded. Stopping capture also
+                    // stops streaming (see stopCapture), so this covers both; the
+                    // video view restarts the preview when it reappears.
+                    appState.streamingSession.stopCapture()
+                }
+                .onReceive(appState.streamingSession.$connectionStatus) { status in
+                    // Keep the screen awake only while a session is active.
+                    let active: Bool
+                    switch status {
+                    case .connecting, .ready: active = true
+                    case .stopped, .failed: active = false
                     }
-                } else {
-                    ProgressView()
+                    UIApplication.shared.isIdleTimerDisabled = active
                 }
-            }
-            .task {
-                // Note: supportsFrameSemantics may return false on simulators
-                // without LiDAR — this is expected and handled gracefully.
-                lidarSupported = ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth)
-                hasChecked = true
-            }
-            .onReceive(NotificationCenter.default.publisher(
-                for: UIApplication.willResignActiveNotification)) { _ in
-                // ARKit sessions don't run backgrounded; stop cleanly when we resign
-                // active so we don't waste battery or leave the connection half-open.
-                // stop() fully tears down (flushes the encoder, cancels sockets) so a
-                // later start() re-initializes from scratch.
-                appState.streamingSession.stop()
-            }
-            .onReceive(appState.streamingSession.$connectionStatus) { status in
-                // Keep the screen awake only while a session is active.
-                let active: Bool
-                switch status {
-                case .connecting, .ready: active = true
-                case .stopped, .failed: active = false
-                }
-                UIApplication.shared.isIdleTimerDisabled = active
-            }
         }
     }
 }
