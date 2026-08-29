@@ -19,13 +19,32 @@ enum BitratePreset: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// Encoder target bitrate in bits-per-second.
-    var bitsPerSecond: Int {
+    /// Encoder target bitrate at 30fps, the anchor every other rate scales from.
+    /// Measured against 1920x1440, these land at roughly 0.024, 0.072 and 0.145
+    /// bits per pixel per frame.
+    var baseBitsPerSecond: Int {
         switch self {
         case .low: return 2_000_000
         case .medium: return 6_000_000
         case .high: return 12_000_000
         }
+    }
+
+    /// Encoder target bitrate for a given capture rate.
+    ///
+    /// A preset should mean the same picture quality whatever the frame rate,
+    /// and a single fixed number does not deliver that: holding the bitrate flat
+    /// makes bits-per-pixel fall fourfold from 15fps to 60fps. Measured, that put
+    /// `medium` at 15fps and `high` at 30fps at an identical 0.145 bpp, while
+    /// `low` at 60fps fell to 0.012 bpp, far past usable.
+    ///
+    /// The scaling is deliberately sublinear. Consecutive frames are highly
+    /// redundant, so doubling the rate needs roughly 1.5x the bits rather than
+    /// 2x; the 0.75 exponent gives that, anchored so 30fps keeps the values
+    /// above unchanged.
+    func bitsPerSecond(forFPS fps: Int) -> Int {
+        let scale = pow(Double(max(fps, 1)) / 30.0, 0.75)
+        return Int((Double(baseBitsPerSecond) * scale).rounded())
     }
 }
 
@@ -77,7 +96,7 @@ struct AppSettings: Sendable {
         StreamingConfig(
             host: host.trimmingCharacters(in: .whitespacesAndNewlines),
             basePort: UInt16(clamping: min(max(basePort, 1024), 65535)),
-            bitrate: bitrate.bitsPerSecond,
+            bitrate: bitrate.bitsPerSecond(forFPS: fps.rawValue),
             fps: fps.rawValue
         )
     }
