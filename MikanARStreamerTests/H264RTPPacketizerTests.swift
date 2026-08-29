@@ -497,7 +497,12 @@ final class H264RTPPacketizerTests: XCTestCase {
 
         let packets = packetizer.packetize(frame, pose: nil)
         XCTAssertEqual(packets.count, 3)
-        XCTAssertEqual(rtpPayload(from: packets[0]), Data(Self.testSPS))
+
+        // The SPS is rewritten on the way out to declare no frame reordering
+        // (see H264SPSRewriter), so it is checked by NAL type rather than by
+        // bytes. H264SPSRewriterTests covers what the rewrite preserves.
+        let emittedSPS = rtpPayload(from: packets[0])
+        XCTAssertEqual(emittedSPS.first.map { $0 & 0x1F }, 7)
         XCTAssertEqual(rtpPayload(from: packets[1]), Data(Self.testPPS))
         XCTAssertEqual(rtpPayload(from: packets[2]), Data(idrData))
 

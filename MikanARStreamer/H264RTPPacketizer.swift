@@ -79,6 +79,12 @@ public final class H264RTPPacketizer {
     /// RTP sequence number (16-bit, wraps at UInt16.max per standard RTP behavior).
     private var _sequenceNumber: UInt16 = 0
 
+    /// Memoizes the SPS rewrite, which sees the same bytes on every keyframe.
+    /// Keyed on the input so a mid-stream format change (a resolution or frame
+    /// rate switch reissues the SPS) re-parses instead of serving a stale answer.
+    private var _cachedSPSInput: Data?
+    private var _cachedSPSOutput: Data?
+
     /// Synchronization source identifier.
     private let ssrc: UInt32
 
@@ -182,13 +188,40 @@ public final class H264RTPPacketizer {
 
             guard let p = ptr, size > 0 else { continue }
             let dataLength = Int(size)
-            let data = Data(bytes: p, count: dataLength)
+            var data = Data(bytes: p, count: dataLength)
             guard let firstByte = data.first else { continue }
             let nalType = firstByte & 0x1F
+            if nalType == 7 {
+                data = rewrittenSPS(for: data)
+            }
             parameterSets.append(NALUnit(data: data, type: nalType))
         }
 
         return parameterSets
+    }
+
+    /// Rewrite the SPS so decoders stop reserving a level-sized decoded picture
+    /// buffer, memoized because the same SPS arrives on every keyframe and the
+    /// parse is pure. Same threading story as `_sequenceNumber`: the encoder
+    /// callback is the only caller.
+    ///
+    /// A stream we cannot parse is passed through untouched rather than dropped,
+    /// so the worst case is the buffering behaviour we had before.
+    private func rewrittenSPS(for original: Data) -> Data {
+        if original == _cachedSPSInput, let rewritten = _cachedSPSOutput {
+            return rewritten
+        }
+
+        let rewritten = H264SPSRewriter.withoutFrameReordering(original)
+        if rewritten == nil {
+            DebugLog.warning(
+                "Packetizer",
+                "SPS rewrite failed, sending original (decoder will buffer to level depth)"
+            )
+        }
+        _cachedSPSInput = original
+        _cachedSPSOutput = rewritten ?? original
+        return _cachedSPSOutput ?? original
     }
 
     /// Parse AVCC-length-prefixed NAL units from a sample buffer's block buffer.

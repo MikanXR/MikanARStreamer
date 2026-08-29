@@ -28,6 +28,9 @@
 		A1000125 /* H264RTPPacketizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000019 /* H264RTPPacketizer.swift */; };
 		A1000126 /* H264RTPPacketizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000019 /* H264RTPPacketizer.swift */; };
 		A1000127 /* H264RTPPacketizerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100001A /* H264RTPPacketizerTests.swift */; };
+		A1000130 /* H264SPSRewriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000032 /* H264SPSRewriter.swift */; };
+		A1000131 /* H264SPSRewriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000032 /* H264SPSRewriter.swift */; };
+		A1000132 /* H264SPSRewriterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000033 /* H264SPSRewriterTests.swift */; };
 		A1000128 /* AppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100001B /* AppSettings.swift */; };
 		A1000129 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100001C /* SettingsView.swift */; };
 		A100012A /* StatsOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100001D /* StatsOverlayView.swift */; };
@@ -62,6 +65,8 @@
 		A1000018 /* H264EncoderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = H264EncoderTests.swift; sourceTree = "<group>"; };
 		A1000019 /* H264RTPPacketizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = H264RTPPacketizer.swift; sourceTree = "<group>"; };
 		A100001A /* H264RTPPacketizerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = H264RTPPacketizerTests.swift; sourceTree = "<group>"; };
+		A1000032 /* H264SPSRewriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = H264SPSRewriter.swift; sourceTree = "<group>"; };
+		A1000033 /* H264SPSRewriterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = H264SPSRewriterTests.swift; sourceTree = "<group>"; };
 		A100001B /* AppSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSettings.swift; sourceTree = "<group>"; };
 		A100001C /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		A100001D /* StatsOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatsOverlayView.swift; sourceTree = "<group>"; };
@@ -122,6 +127,7 @@
 				A1000031 /* DebugLog.swift */,
 				A1000030 /* DebugChannel.swift */,
 				A1000019 /* H264RTPPacketizer.swift */,
+				A1000032 /* H264SPSRewriter.swift */,
 				A100000E /* UDPStreamer.swift */,
 				A100000F /* StreamingSession.swift */,
 				A1000005 /* Info.plist */,
@@ -157,6 +163,7 @@
 			children = (
 				A1000018 /* H264EncoderTests.swift */,
 				A100001A /* H264RTPPacketizerTests.swift */,
+				A1000033 /* H264SPSRewriterTests.swift */,
 			);
 			path = MikanARStreamerTests;
 			sourceTree = "<group>";
@@ -256,6 +263,7 @@
 				A100012C /* DebugLog.swift in Sources */,
 				A100012B /* DebugChannel.swift in Sources */,
 				A1000125 /* H264RTPPacketizer.swift in Sources */,
+				A1000130 /* H264SPSRewriter.swift in Sources */,
 				A1000121 /* UDPStreamer.swift in Sources */,
 				A1000122 /* StreamingSession.swift in Sources */,
 				A1000128 /* AppSettings.swift in Sources */,
@@ -273,8 +281,10 @@
 				A100012E /* DebugLog.swift in Sources */,
 				A100012D /* DebugChannel.swift in Sources */,
 				A1000126 /* H264RTPPacketizer.swift in Sources */,
+				A1000131 /* H264SPSRewriter.swift in Sources */,
 				A1000124 /* H264EncoderTests.swift in Sources */,
 				A1000127 /* H264RTPPacketizerTests.swift in Sources */,
+				A1000132 /* H264SPSRewriterTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
