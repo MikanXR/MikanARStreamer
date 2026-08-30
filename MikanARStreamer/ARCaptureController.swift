@@ -95,6 +95,19 @@ final class ARCaptureController: NSObject, ARSessionDelegate, @unchecked Sendabl
         _session.currentFrame?.camera.trackingState ?? .notAvailable
     }
 
+    /// Pixel dimensions of the camera image, in the sensor's own landscape
+    /// orientation. Read from the format rather than from `currentFrame`, so a
+    /// view can size itself to the feed's shape before the first frame lands
+    /// instead of starting at the wrong aspect and snapping.
+    ///
+    /// `selectVideoFormat` only ever varies the frame rate, so this does not
+    /// change with the configured fps, but it does vary by device.
+    var imageResolution: CGSize {
+        Self.selectVideoFormat(targetFPS: targetFPS)?.imageResolution
+            ?? ARWorldTrackingConfiguration.supportedVideoFormats.first?.imageResolution
+            ?? CGSize(width: 4, height: 3)
+    }
+
     // MARK: - Internal state
 
     private let _session = ARSession()

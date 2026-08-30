@@ -28,6 +28,17 @@ struct VideoView: View {
 
     private var isLandscape: Bool { verticalSizeClass == .compact }
 
+    /// Displayed width-over-height of the camera feed. ARKit reports the sensor's
+    /// resolution in its own landscape orientation and ARSCNView rotates the feed
+    /// to match the interface, so the ratio inverts in portrait.
+    private var previewAspectRatio: CGFloat {
+        let resolution = session.previewImageResolution
+        guard resolution.width > 0, resolution.height > 0 else { return 4.0 / 3.0 }
+        return isLandscape
+            ? resolution.width / resolution.height
+            : resolution.height / resolution.width
+    }
+
     /// Whether a session is active (connecting or streaming), which is what the
     /// play/pause control reflects.
     private var isActive: Bool {
@@ -54,13 +65,30 @@ struct VideoView: View {
 
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
-
-            CameraPreviewView(
-                session: session.arSession(),
-                showFeaturePoints: showFeaturePoints,
-                showStatistics: showStatistics
-            )
+            // Sized to the camera's own shape rather than the screen's. ARSCNView
+            // fills its bounds with the feed, so a full-screen view on a 19.5:9
+            // phone crops a 4:3 sensor image top and bottom; giving the view the
+            // feed's aspect ratio makes fill and fit the same thing, and the black
+            // behind it becomes the letterbox.
+            //
+            // The frame is taken from a GeometryReader that ignores the safe area,
+            // so the feed is both full size and actually centred on the screen.
+            // Relying on the layout system's own centring gets one or the other:
+            // inside the safe area it is centred but shrunk by the home-indicator
+            // inset, and merely bleeding out of it restores the size while leaving
+            // the image 13pt off centre, because the landscape notch inset is on
+            // one side only. The status bar stays a plain ZStack child, because it
+            // does want to keep clear of the notch.
+            GeometryReader { geometry in
+                CameraPreviewView(
+                    session: session.arSession(),
+                    showFeaturePoints: showFeaturePoints,
+                    showStatistics: showStatistics
+                )
+                .aspectRatio(previewAspectRatio, contentMode: .fit)
+                .frame(width: geometry.size.width, height: geometry.size.height)
+            }
+            .background(Color.black)
             .ignoresSafeArea()
 
             statusBarOverlay

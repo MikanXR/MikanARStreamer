@@ -433,6 +433,12 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         captureController.session()
     }
 
+    /// Camera image dimensions in the sensor's own landscape orientation, for a
+    /// preview that wants to match the feed's shape rather than the screen's.
+    public var previewImageResolution: CGSize {
+        captureController.imageResolution
+    }
+
     /// Point the debug channel at the editor. Independent of streaming so the
     /// editor can reach a phone that is previewing but not connected, which is a
     /// normal state now and the one where diagnostics are most useful. Retrying
