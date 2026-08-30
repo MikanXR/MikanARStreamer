@@ -29,18 +29,11 @@
 		A1000127 /* H264RTPPacketizerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100001A /* H264RTPPacketizerTests.swift */; };
 		A1000130 /* H264SPSRewriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000032 /* H264SPSRewriter.swift */; };
 		A1000131 /* H264SPSRewriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000032 /* H264SPSRewriter.swift */; };
-		A1000147 /* ArucoDictionary.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000038 /* ArucoDictionary.swift */; };
-		A1000149 /* MarkerImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000039 /* MarkerImage.swift */; };
-		A100014A /* MarkerImageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100003C /* MarkerImageTests.swift */; };
 		A1000132 /* H264SPSRewriterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000033 /* H264SPSRewriterTests.swift */; };
-		A1000148 /* ArucoDictionaryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100003B /* ArucoDictionaryTests.swift */; };
 		A1000140 /* CameraPreviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000034 /* CameraPreviewView.swift */; };
 		A1000141 /* StatusBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000035 /* StatusBarView.swift */; };
 		A1000142 /* VideoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000036 /* VideoView.swift */; };
 		A1000143 /* ScreenCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000037 /* ScreenCapture.swift */; };
-		A1000144 /* ArucoDictionary.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000038 /* ArucoDictionary.swift */; };
-		A1000145 /* MarkerImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000039 /* MarkerImage.swift */; };
-		A1000146 /* MarkerOrigin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100003A /* MarkerOrigin.swift */; };
 		A1000128 /* AppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100001B /* AppSettings.swift */; };
 		A1000129 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100001C /* SettingsView.swift */; };
 		A100012A /* StatsOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100001D /* StatsOverlayView.swift */; };
@@ -76,15 +69,10 @@
 		A100001A /* H264RTPPacketizerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = H264RTPPacketizerTests.swift; sourceTree = "<group>"; };
 		A1000032 /* H264SPSRewriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = H264SPSRewriter.swift; sourceTree = "<group>"; };
 		A1000033 /* H264SPSRewriterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = H264SPSRewriterTests.swift; sourceTree = "<group>"; };
-		A100003B /* ArucoDictionaryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArucoDictionaryTests.swift; sourceTree = "<group>"; };
-		A100003C /* MarkerImageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkerImageTests.swift; sourceTree = "<group>"; };
 		A1000034 /* CameraPreviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPreviewView.swift; sourceTree = "<group>"; };
 		A1000035 /* StatusBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusBarView.swift; sourceTree = "<group>"; };
 		A1000036 /* VideoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoView.swift; sourceTree = "<group>"; };
 		A1000037 /* ScreenCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenCapture.swift; sourceTree = "<group>"; };
-		A1000038 /* ArucoDictionary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArucoDictionary.swift; sourceTree = "<group>"; };
-		A1000039 /* MarkerImage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkerImage.swift; sourceTree = "<group>"; };
-		A100003A /* MarkerOrigin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkerOrigin.swift; sourceTree = "<group>"; };
 		A100001B /* AppSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSettings.swift; sourceTree = "<group>"; };
 		A100001C /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		A100001D /* StatsOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatsOverlayView.swift; sourceTree = "<group>"; };
@@ -139,9 +127,6 @@
 				A1000035 /* StatusBarView.swift */,
 				A1000036 /* VideoView.swift */,
 				A1000037 /* ScreenCapture.swift */,
-				A1000038 /* ArucoDictionary.swift */,
-				A1000039 /* MarkerImage.swift */,
-				A100003A /* MarkerOrigin.swift */,
 				A1000003 /* AppState.swift */,
 				A100001B /* AppSettings.swift */,
 				A100001C /* SettingsView.swift */,
@@ -188,8 +173,6 @@
 				A1000018 /* H264EncoderTests.swift */,
 				A100001A /* H264RTPPacketizerTests.swift */,
 				A1000033 /* H264SPSRewriterTests.swift */,
-				A100003B /* ArucoDictionaryTests.swift */,
-				A100003C /* MarkerImageTests.swift */,
 			);
 			path = MikanARStreamerTests;
 			sourceTree = "<group>";
@@ -286,9 +269,6 @@
 				A1000141 /* StatusBarView.swift in Sources */,
 				A1000142 /* VideoView.swift in Sources */,
 				A1000143 /* ScreenCapture.swift in Sources */,
-				A1000144 /* ArucoDictionary.swift in Sources */,
-				A1000145 /* MarkerImage.swift in Sources */,
-				A1000146 /* MarkerOrigin.swift in Sources */,
 				A1000103 /* AppState.swift in Sources */,
 				A1000105 /* ARCaptureController.swift in Sources */,
 				A1000123 /* H264Encoder.swift in Sources */,
@@ -314,13 +294,9 @@
 				A100012D /* DebugChannel.swift in Sources */,
 				A1000126 /* H264RTPPacketizer.swift in Sources */,
 				A1000131 /* H264SPSRewriter.swift in Sources */,
-				A1000147 /* ArucoDictionary.swift in Sources */,
-				A1000149 /* MarkerImage.swift in Sources */,
-				A100014A /* MarkerImageTests.swift in Sources */,
 				A1000124 /* H264EncoderTests.swift in Sources */,
 				A1000127 /* H264RTPPacketizerTests.swift in Sources */,
 				A1000132 /* H264SPSRewriterTests.swift in Sources */,
-				A1000148 /* ArucoDictionaryTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

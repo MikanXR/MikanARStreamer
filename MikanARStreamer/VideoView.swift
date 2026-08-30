@@ -117,7 +117,6 @@ struct VideoView: View {
             status: session.connectionStatus,
             isActive: isActive,
             onSettings: { showSettings = true },
-            onRecenter: { session.recenter() },
             onToggleConnection: toggleConnection
         )
 

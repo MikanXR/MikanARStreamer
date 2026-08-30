@@ -415,64 +415,6 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         captureController.session()
     }
 
-    /// Re-seat the tracking origin. No-op while capture is stopped, since there is
-    /// no session to reset and starting one here would turn the camera on behind
-    /// the view's back.
-    public func recenter() {
-        guard _capturing else { return }
-        captureController.recenter()
-    }
-
-    // MARK: - Marker origin
-
-    /// Adopt a marker as the tracking origin.
-    ///
-    /// `markerToWorld` places the marker in ARKit's current world space, which is
-    /// what MikanXR solves for after detecting the marker in a streamed frame.
-    /// The inverse is what gets applied to outgoing poses, so they arrive
-    /// expressed relative to the marker rather than to whatever origin ARKit
-    /// happened to choose at session start.
-    ///
-    /// Only meaningful for the session that produced the frame it was solved
-    /// from: ARKit re-origins on every run, so a transform from a previous
-    /// session describes a world that no longer exists.
-    public func setMarkerOrigin(markerToWorld: simd_float4x4) -> [String] {
-        guard _capturing else {
-            return ["error not capturing, start the preview first"]
-        }
-
-        // A singular matrix has no inverse, and inverting one yields infinities
-        // that would silently poison every pose from here on.
-        let determinant = markerToWorld.determinant
-        guard determinant.isFinite, abs(determinant) > 1e-9 else {
-            return ["error transform is not invertible (determinant \(determinant))"]
-        }
-
-        captureController.originTransform = markerToWorld.inverse
-
-        let position = markerToWorld.columns.3
-        DebugLog.info(
-            "MarkerOrigin",
-            "Origin set at " + String(format: "(%.3f, %.3f, %.3f)", position.x, position.y, position.z))
-
-        return ["anchored true"] + MarkerOrigin.rowMajorLines(markerToWorld)
-    }
-
-    /// Current origin state, for `arkit send markerorigin`.
-    public func markerOriginLines() -> [String] {
-        guard let origin = captureController.originTransform else {
-            return ["anchored false"]
-        }
-        // Report the marker's placement rather than the stored inverse, so what
-        // comes out matches what went in.
-        return ["anchored true"] + MarkerOrigin.rowMajorLines(origin.inverse)
-    }
-
-    /// Forget the marker origin, returning to ARKit's own world space.
-    public func clearMarkerOrigin() {
-        captureController.originTransform = nil
-    }
-
     /// Point the debug channel at the editor. Independent of streaming so the
     /// editor can reach a phone that is previewing but not connected, which is a
     /// normal state now and the one where diagnostics are most useful. Retrying

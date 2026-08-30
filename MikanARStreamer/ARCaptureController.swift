@@ -95,17 +95,6 @@ final class ARCaptureController: NSObject, ARSessionDelegate, @unchecked Sendabl
         _session.currentFrame?.camera.trackingState ?? .notAvailable
     }
 
-    /// Transform applied to every emitted camera pose, or nil to emit ARKit's
-    /// own world poses unchanged.
-    ///
-    /// This is the single place the tracking origin is applied. `CapturedFrame`
-    /// is built here and nowhere else, so a pose cannot escape having been
-    /// converted, and nothing downstream needs to know an origin exists.
-    var originTransform: simd_float4x4? {
-        get { stateLock.withLock { _originTransform } }
-        set { stateLock.withLock { _originTransform = newValue } }
-    }
-
     // MARK: - Internal state
 
     private let _session = ARSession()
@@ -119,9 +108,6 @@ final class ARCaptureController: NSObject, ARSessionDelegate, @unchecked Sendabl
 
     private var lastEmitTime: CFAbsoluteTime = 0
     private var frameSeq: UInt32 = 0
-
-    /// Marker-relative origin, applied in the delegate. Guarded by `stateLock`.
-    private var _originTransform: simd_float4x4?
 
     // MARK: - Init / Lifecycle
 
@@ -138,18 +124,6 @@ final class ARCaptureController: NSObject, ARSessionDelegate, @unchecked Sendabl
     /// Stop the AR session (pauses capture, resets throttling state).
     func stop() {
         _session.pause()
-        lastEmitTime = 0
-    }
-
-    /// Move the world origin to the device's current pose.
-    ///
-    /// This is the origin control available without marker detection: ARKit picks
-    /// an arbitrary origin when a session starts, and resetting tracking re-seats
-    /// it wherever the phone is now. Once marker scanning lands this becomes a
-    /// rescan of the marker instead, which anchors to a fixed physical point
-    /// rather than to wherever the operator happened to be standing.
-    func recenter() {
-        _session.run(configuration(), options: [.resetTracking, .removeExistingAnchors])
         lastEmitTime = 0
     }
 
@@ -188,19 +162,14 @@ final class ARCaptureController: NSObject, ARSessionDelegate, @unchecked Sendabl
         // --- Timestamp in microseconds ---
         let timestampUs = UInt64(frame.timestamp * 1_000_000)
 
-        // Express the pose relative to the tracking origin, when one is set.
-        // ARKit reports camera-to-world against an origin it chose arbitrarily at
-        // session start, so `originTransform` is the inverse of the marker's
-        // world transform and this composition yields camera-to-marker.
-        let cameraToWorld = frame.camera.transform
-        let origin = stateLock.withLock { _originTransform }
-        let transform = origin.map { $0 * cameraToWorld } ?? cameraToWorld
-
+        // Raw ARKit world pose, deliberately unmodified. MikanXR solves the
+        // offset into its own stage space at its end (Align Camera), so this app
+        // never needs to know that space exists.
         let captured = CapturedFrame(
             frameSeq: seq,
             captureTimestampUs: timestampUs,
             colorPixelBuffer: frame.capturedImage,
-            transform: transform,
+            transform: frame.camera.transform,
             intrinsics: frame.camera.intrinsics,
             imageResolution: frame.camera.imageResolution
         )

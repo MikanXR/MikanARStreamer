@@ -1,7 +1,11 @@
 import SwiftUI
 
 /// Session controls overlaid on the live video: settings, connection status,
-/// recenter, and connect/disconnect.
+/// and connect/disconnect.
+///
+/// There is deliberately no origin control here. The tracking origin is a
+/// MikanXR stage-space concern, solved in the editor by its Align Camera flow,
+/// and this app streams raw ARKit world poses without knowing that space exists.
 ///
 /// Laid out along the screen's long edge so it never covers the middle of the
 /// frame: a vertical bar down the right in landscape, a horizontal bar across the
@@ -11,7 +15,6 @@ struct StatusBarView: View {
     let status: SessionConnectionStatus
     let isActive: Bool
     let onSettings: () -> Void
-    let onRecenter: () -> Void
     let onToggleConnection: () -> Void
 
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -45,11 +48,6 @@ struct StatusBarView: View {
         .accessibilityLabel("Settings")
 
         statusIndicator
-
-        Button(action: onRecenter) {
-            Image(systemName: "scope")
-        }
-        .accessibilityLabel("Recenter tracking origin")
 
         Button(action: onToggleConnection) {
             Image(systemName: isActive ? "pause.fill" : "play.fill")

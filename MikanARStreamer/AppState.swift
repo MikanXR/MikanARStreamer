@@ -11,6 +11,5 @@ final class AppState: ObservableObject, @unchecked Sendable {
         // Registered here rather than from a view, so the command exists from
         // launch and does not depend on which screen happens to be on.
         ScreenCapture.registerDebugCommand()
-        MarkerOrigin.registerDebugCommands(session: streamingSession)
     }
 }
