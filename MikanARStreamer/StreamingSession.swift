@@ -121,6 +121,16 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     /// payload, so an unsynchronized write here races retain/release, not just bits.
     private var videoStreamerState: UDPStreamerState = .connecting
 
+    /// Whether streamer state changes should still drive `connectionStatus`.
+    /// Cleared by `stop()` and set by `start()`, both under `_stateLock` so
+    /// `updateConnectionStatus` can consult it from `_statusQueue` (`_running`
+    /// itself is main-thread-only and cannot be read there). Without this a
+    /// cancellation arriving after `stop()` republishes `.connecting` over the
+    /// `.stopped` that `stop()` just set, which strands the play/pause control:
+    /// `.connecting` reads as active, so the button maps to `stop()`, and
+    /// `stop()` early-returns because the session is already stopped.
+    private var _statusTrackingEnabled: Bool = false
+
     /// The current video streamer, snapshotted under `_stateLock`. Use this from any
     /// thread other than main, since `recreateStreamer` reassigns `videoStreamer`.
     private var currentStreamer: UDPStreamer {
@@ -300,6 +310,7 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
             // the first frame of this session so stop()/start() can be cycled repeatedly.
             _encoderInitialized = false
             videoStreamerState = .connecting
+            _statusTrackingEnabled = true
         }
 
         // (Re)create the UDP streamer for this session's configured endpoint.
@@ -393,6 +404,13 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         encoder.flush()
         encoder.stop()
         encoder.onEncodedFrame = { _ in }
+
+        // Stop letting the streamer drive the published status before cancelling
+        // it, so the cancellation this triggers cannot land as a `.connecting`
+        // after the `.stopped` set below. Unwiring the callback as well means a
+        // cancelled streamer stops reporting at all rather than racing the flag.
+        _stateLock.withLock { _statusTrackingEnabled = false }
+        videoStreamer.stateChanged = nil
 
         // Cancel the UDP connection.
         videoStreamer.stop()
@@ -633,6 +651,11 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     /// then re-wire its state-change callback. Called from ``start(config:)`` so
     /// the config's `host`/`basePort` take effect (the streamer can't be re-pointed in place).
     private func recreateStreamer(host: String, basePort: UInt16) {
+        // Detach before cancelling: the outgoing streamer reports its cancellation
+        // asynchronously, and that late callback would otherwise write the dead
+        // streamer's state over the replacement's, leaving a healthy new session
+        // reading as still connecting.
+        videoStreamer.stateChanged = nil
         videoStreamer.stop()
 
         // Written under the lock so the off-main readers going through
@@ -663,7 +686,15 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     /// Recompute aggregate status from the video streamer's state. Called on
     /// `_statusQueue`, and directly on the main thread from `start()`.
     private func updateConnectionStatus() {
-        let state = _stateLock.withLock { videoStreamerState }
+        let (state, tracking) = _stateLock.withLock { (videoStreamerState, _statusTrackingEnabled) }
+
+        // No session means no connection to describe. Reporting the streamer's own
+        // state here regardless is what let a post-stop cancellation surface as
+        // `.connecting`.
+        guard tracking else {
+            publishStatus(.stopped)
+            return
+        }
 
         if case .failed(let msg) = state {
             publishStatus(.failed(msg))
