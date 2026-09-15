@@ -22,15 +22,29 @@ struct MikanARStreamerApp: App {
                     // video view restarts the preview when it reappears.
                     appState.streamingSession.stopCapture()
                 }
-                .onReceive(appState.streamingSession.$connectionStatus) { status in
-                    // Keep the screen awake only while a session is active.
-                    let active: Bool
-                    switch status {
-                    case .connecting, .ready: active = true
-                    case .stopped, .failed: active = false
-                    }
-                    UIApplication.shared.isIdleTimerDisabled = active
+                .onReceive(appState.streamingSession.$connectionStatus) { _ in
+                    updateIdleTimer()
+                }
+                .onReceive(appState.streamingSession.$recordingState) { _ in
+                    updateIdleTimer()
                 }
         }
+    }
+
+    /// Keep the screen awake only while a session is streaming or recording.
+    private func updateIdleTimer() {
+        let session = appState.streamingSession
+        let streaming: Bool
+        switch session.connectionStatus {
+        case .connecting, .ready: streaming = true
+        case .stopped, .failed: streaming = false
+        }
+        let recording: Bool
+        if case .recording = session.recordingState {
+            recording = true
+        } else {
+            recording = false
+        }
+        UIApplication.shared.isIdleTimerDisabled = streaming || recording
     }
 }

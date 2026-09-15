@@ -54,6 +54,14 @@ public enum SessionConnectionStatus: Sendable, Equatable {
     }
 }
 
+/// What a movie recording is doing, for the capture screen's controls.
+public enum RecordingState: Sendable, Equatable {
+    case idle
+    case recording(since: Date)
+    /// The writer is flushing to disk; the file is not yet complete.
+    case finishing
+}
+
 /// Per-streamer stats for diagnostics.
 public struct StreamerStats: Sendable {
     public let packetsSent: UInt64
@@ -102,6 +110,27 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
 
     /// Latest stats snapshot (updated periodically or on state transitions).
     @Published public var stats: SessionStats
+
+    /// What the movie recorder is doing. Main thread only, like `connectionStatus`.
+    @Published public var recordingState: RecordingState = .idle
+
+    /// File name of the last photo or movie written, for the capture screen to
+    /// confirm a capture landed. Main thread only.
+    @Published public var lastCaptureName: String?
+
+    // MARK: - Recording and photo capture
+
+    /// Writes movies to the Documents directory. Owned for the app's lifetime
+    /// like the encoder; only one recording runs at a time.
+    private let movieRecorder = MovieRecorder()
+
+    /// The most recent main take of this app run, which a marker capture pairs
+    /// its name with. Main thread only.
+    private var lastTakeName: String?
+    /// The take being recorded, and whether it is the marker reference for the
+    /// previous take. Main thread only.
+    private var recordingTakeName: String?
+    private var recordingIsMarker = false
 
     // MARK: - Internal components
 
@@ -263,6 +292,260 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
             guard let self else { return ["session released"] }
             return self.debugStatsLines()
         }
+
+        // The capture modes, so an editor-side script can record a take or
+        // snap a marker reference without a hand on the phone. The mode itself
+        // lives in UserDefaults, which is what the capture screen binds to.
+        DebugChannel.shared.registerCommand("mode") { argument in
+            if argument.isEmpty {
+                let stored = UserDefaults.standard.string(forKey: SettingsKey.captureMode) ?? ""
+                let current = CaptureMode(rawValue: stored) ?? SettingsDefault.captureMode
+                return ["mode \(current.rawValue)"]
+            }
+            guard let mode = CaptureMode(rawValue: argument) else {
+                return ["usage: mode [photo|video|stream]"]
+            }
+            UserDefaults.standard.set(mode.rawValue, forKey: SettingsKey.captureMode)
+            return ["mode \(mode.rawValue)"]
+        }
+
+        DebugChannel.shared.registerCommand("capture") { [weak self] argument in
+            guard let self else { return ["session released"] }
+            let marker = argument == "marker"
+            guard argument.isEmpty || marker else { return ["usage: capture [marker]"] }
+
+            return Self.runOnMain(timeout: 5) { finish in
+                self.capturePhoto(marker: marker) { result in
+                    switch result {
+                    case .success(let photo):
+                        finish([
+                            "path \(CaptureStore.relativePath(photo.imageURL))",
+                            "poseTrack \(CaptureStore.relativePath(photo.poseTrackURL))",
+                            "width \(photo.width)",
+                            "height \(photo.height)",
+                            "bytes \(photo.bytes)"
+                        ])
+                    case .failure(let error):
+                        finish(["error \(error.localizedDescription)"])
+                    }
+                }
+            }
+        }
+
+        DebugChannel.shared.registerCommand("record") { [weak self] argument in
+            guard let self else { return ["session released"] }
+            let words = argument.split(separator: " ").map(String.init)
+            switch words.first ?? "" {
+            case "":
+                return Self.runOnMain(timeout: 2) { finish in
+                    if case .recording = self.recordingState {
+                        finish(["recording \(self.recordingTakeName ?? "")"])
+                    } else {
+                        finish(["recording none"])
+                    }
+                }
+            case "start":
+                let marker = words.count > 1 && words[1] == "marker"
+                guard words.count == 1 || marker else { return ["usage: record start [marker]"] }
+                return Self.runOnMain(timeout: 5) { finish in
+                    let settings = Self.storedRecordingSettings()
+                    if self.startRecording(bitrate: settings.bitrate, fps: settings.fps, marker: marker) {
+                        finish(["recording \(self.recordingTakeName ?? "")"])
+                    } else {
+                        finish(["error could not start recording"])
+                    }
+                }
+            case "stop":
+                return Self.runOnMain(timeout: 15) { finish in
+                    self.stopRecording { result in
+                        switch result {
+                        case .success(let recording):
+                            finish([
+                                "path \(CaptureStore.relativePath(recording.movieURL))",
+                                "poseTrack \(CaptureStore.relativePath(recording.poseTrackURL))",
+                                "framesWritten \(recording.framesWritten)",
+                                "framesDropped \(recording.framesDropped)",
+                                "durationSeconds \(String(format: "%.3f", recording.duration))"
+                            ])
+                        case .failure(let error):
+                            finish(["error \(error.localizedDescription)"])
+                        }
+                    }
+                }
+            default:
+                return ["usage: record [start [marker]|stop]"]
+            }
+        }
+    }
+
+    /// The bitrate and frame rate the settings screen persisted, for a recording
+    /// started from the debug channel where no view is around to supply them.
+    private static func storedRecordingSettings() -> (bitrate: Int, fps: Int) {
+        let defaults = UserDefaults.standard
+        let bitrate = BitratePreset(rawValue: defaults.string(forKey: SettingsKey.bitrate) ?? "")
+            ?? SettingsDefault.bitrate
+        let fps = TargetFPS(rawValue: defaults.integer(forKey: SettingsKey.fps)) ?? SettingsDefault.fps
+        return (bitrate.bitsPerSecond(forFPS: fps.rawValue), fps.rawValue)
+    }
+
+    /// Run a capture action on the main actor and block the channel's queue for
+    /// its reply, the same shape as `ScreenCapture`: the command handler has to
+    /// answer synchronously, the session's state is main-thread-only, and the
+    /// timeout keeps a wedged main thread from taking the editor's command down
+    /// with it.
+    private static func runOnMain(
+        timeout: TimeInterval,
+        _ body: @escaping @MainActor @Sendable (@escaping @Sendable ([String]) -> Void) -> Void
+    ) -> [String] {
+        let box = ReplyBox()
+        let done = DispatchSemaphore(value: 0)
+
+        Task { @MainActor in
+            body { lines in
+                box.value = lines
+                done.signal()
+            }
+        }
+
+        if done.wait(timeout: .now() + timeout) == .timedOut {
+            return ["error capture timed out"]
+        }
+        return box.value
+    }
+
+    /// Carries a reply back from the main actor. Unchecked because the
+    /// semaphore, not the type, orders the one write before the one read.
+    private final class ReplyBox: @unchecked Sendable {
+        var value: [String] = ["error capture produced no result"]
+    }
+
+    // MARK: - Recording
+
+    /// Record captured frames to a movie in the Documents directory, with the
+    /// pose track beside it. Streaming and recording are exclusive consumers of
+    /// the capture frames, so an active stream is stopped first. `marker` names
+    /// the file as the marker reference for the most recent main take.
+    @discardableResult
+    func startRecording(bitrate: Int, fps: Int, marker: Bool) -> Bool {
+        guard case .idle = recordingState else { return false }
+
+        if _running {
+            stop()
+        }
+        startCapture()
+        if fps != currentTargetFPS {
+            updatePreviewFPS(fps)
+        }
+
+        let takeName = marker ? markerTakeName() : CaptureStore.makeTakeName()
+        let url = CaptureStore.mediaURL(name: takeName, ext: "mp4")
+        let resolution = captureController.imageResolution
+        do {
+            try movieRecorder.start(
+                url: url,
+                width: Int(resolution.width),
+                height: Int(resolution.height),
+                fps: fps,
+                bitrate: bitrate,
+                sessionId: captureController.sessionId
+            )
+        } catch {
+            print("[StreamingSession] Could not start recording: \(error.localizedDescription)")
+            return false
+        }
+
+        recordingTakeName = takeName
+        recordingIsMarker = marker
+        captureController.onFrameCaptured = { [weak self] frame in
+            self?.movieRecorder.append(frame)
+        }
+        recordingState = .recording(since: Date())
+        return true
+    }
+
+    /// Finish the recording. The completion runs on the main actor once the
+    /// file and its pose track are on disk.
+    func stopRecording(
+        completion: (@MainActor @Sendable (Result<MovieRecordingResult, Error>) -> Void)? = nil
+    ) {
+        guard case .recording = recordingState else {
+            Task { @MainActor in completion?(.failure(MovieRecorderError.notRecording)) }
+            return
+        }
+
+        captureController.onFrameCaptured = { _ in }
+        recordingState = .finishing
+
+        let takeName = recordingTakeName
+        let isMarker = recordingIsMarker
+        movieRecorder.finish { [weak self] result in
+            Task { @MainActor in
+                guard let self else { return }
+                self.recordingState = .idle
+                self.recordingTakeName = nil
+                if case .success(let recording) = result {
+                    self.lastCaptureName = recording.movieURL.lastPathComponent
+                    if !isMarker, let takeName {
+                        self.lastTakeName = takeName
+                    }
+                }
+                completion?(result)
+            }
+        }
+    }
+
+    /// Write the next captured frame as a JPEG with a one-frame pose track. The
+    /// completion runs on the main actor.
+    func capturePhoto(
+        marker: Bool,
+        completion: @escaping @MainActor @Sendable (Result<PhotoCaptureResult, Error>) -> Void
+    ) {
+        guard case .idle = recordingState else {
+            Task { @MainActor in completion(.failure(MovieRecorderError.alreadyRecording)) }
+            return
+        }
+
+        if _running {
+            stop()
+        }
+        startCapture()
+
+        let takeName = marker ? markerTakeName() : CaptureStore.makeTakeName()
+        let url = CaptureStore.mediaURL(name: takeName, ext: "jpg")
+        let sessionId = captureController.sessionId
+
+        // The first frame wins; later ones are ignored until the consumer is
+        // re-pointed, which happens on the main actor after the write
+        let taken = OSAllocatedUnfairLock(initialState: false)
+        captureController.onFrameCaptured = { [weak self] frame in
+            let isFirst = taken.withLock { flag -> Bool in
+                if flag { return false }
+                flag = true
+                return true
+            }
+            guard isFirst, let self else { return }
+
+            // A JPEG encode is too slow for ARKit's delegate thread
+            self._frameQueue.async {
+                let result = Result { try PhotoCapture.write(frame, to: url, sessionId: sessionId) }
+                Task { @MainActor in
+                    self.captureController.onFrameCaptured = { _ in }
+                    if case .success(let photo) = result {
+                        self.lastCaptureName = photo.imageURL.lastPathComponent
+                        if !marker {
+                            self.lastTakeName = takeName
+                        }
+                    }
+                    completion(result)
+                }
+            }
+        }
+    }
+
+    /// The marker reference is named after the take it belongs with, or after
+    /// the clock when no main take has been captured yet this run.
+    private func markerTakeName() -> String {
+        CaptureStore.markerName(for: lastTakeName ?? CaptureStore.makeTakeName())
     }
 
     /// One line per stat, matching the automation server's habit of replying in
@@ -294,6 +577,12 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         guard !_running else {
             print("[StreamingSession] Session already running — ignoring duplicate start()")
             return
+        }
+
+        // Streaming takes over the capture frames, so a recording in progress is
+        // finished first rather than starved of frames
+        if case .recording = recordingState {
+            stopRecording()
         }
 
         _running = true
@@ -370,6 +659,11 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     /// session that silently delivers nothing.
     public func stopCapture() {
         guard _capturing else { return }
+        // A recording finishes before the camera pauses, so backgrounding the
+        // app leaves a complete file rather than a truncated one
+        if case .recording = recordingState {
+            stopRecording()
+        }
         if _running {
             stop()
         }

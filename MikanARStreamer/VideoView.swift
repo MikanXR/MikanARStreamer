@@ -17,9 +17,13 @@ struct VideoView: View {
     @AppStorage(SettingsKey.showFeaturePoints) private var showFeaturePoints: Bool =
         SettingsDefault.showFeaturePoints
     @AppStorage(SettingsKey.showStatistics) private var showStatistics: Bool = SettingsDefault.showStatistics
+    @AppStorage(SettingsKey.captureMode) private var captureMode: CaptureMode = SettingsDefault.captureMode
 
     @State private var showSettings = false
     @State private var showPermissionAlert = false
+    /// Whether the next capture is the marker reference for the last take.
+    /// Disarms itself after one capture, since a reference is taken once.
+    @State private var markerArmed = false
     /// Guards autostart so it runs at most once per launch, since a view's task
     /// can re-run when the view is recreated.
     @State private var hasAutostarted = false
@@ -39,13 +43,23 @@ struct VideoView: View {
             : resolution.height / resolution.width
     }
 
-    /// Whether a session is active (connecting or streaming), which is what the
-    /// play/pause control reflects.
-    private var isActive: Bool {
+    /// Whether a streaming session is active (connecting or streaming).
+    private var isStreaming: Bool {
         switch session.connectionStatus {
         case .connecting, .ready: return true
         case .stopped, .failed: return false
         }
+    }
+
+    private var isRecording: Bool {
+        if case .recording = session.recordingState { return true }
+        return false
+    }
+
+    /// Whether the capture frames have a live consumer, which is what the
+    /// primary control reflects and what locks the mode picker.
+    private var isActive: Bool {
+        isStreaming || isRecording
     }
 
     /// Whether this launch asked to start streaming without a tap, set by
@@ -93,7 +107,7 @@ struct VideoView: View {
 
             statusBarOverlay
 
-            if isActive && showStatistics {
+            if isStreaming && showStatistics {
                 telemetryOverlay
             }
         }
@@ -142,10 +156,17 @@ struct VideoView: View {
 
     private var statusBarOverlay: some View {
         let bar = StatusBarView(
+            mode: captureMode,
+            modeLocked: isActive || session.recordingState == .finishing,
             status: session.connectionStatus,
+            recordingState: session.recordingState,
+            lastCaptureName: session.lastCaptureName,
             isActive: isActive,
+            isMarkerArmed: markerArmed,
             onSettings: { showSettings = true },
-            onToggleConnection: toggleConnection
+            onSelectMode: { captureMode = $0 },
+            onToggleMarker: { markerArmed.toggle() },
+            onPrimaryAction: primaryAction
         )
 
         return VStack {
@@ -220,6 +241,35 @@ struct VideoView: View {
     }
 
     // MARK: - Actions
+
+    /// The mode's one action: connect or disconnect, record or stop, or take
+    /// a photo. The marker arm is consumed by whichever capture it fires on.
+    private func primaryAction() {
+        switch captureMode {
+        case .stream:
+            toggleConnection()
+
+        case .video:
+            if isRecording {
+                session.stopRecording()
+                return
+            }
+            session.startCapture()
+            let marker = markerArmed
+            markerArmed = false
+            session.startRecording(
+                bitrate: bitrate.bitsPerSecond(forFPS: fps.rawValue),
+                fps: fps.rawValue,
+                marker: marker
+            )
+
+        case .photo:
+            session.startCapture()
+            let marker = markerArmed
+            markerArmed = false
+            session.capturePhoto(marker: marker) { _ in }
+        }
+    }
 
     private func toggleConnection() {
         if isActive {

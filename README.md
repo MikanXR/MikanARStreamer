@@ -104,7 +104,8 @@ Set these on the app's **Settings** screen; they persist across launches and can
 | Mikan host | `settings.host` | `192.168.1.100` | Validated as IPv4 or hostname |
 | Base port | `settings.basePort` | `27015` | video RTP port; pose rides inside that same stream |
 | Bitrate | `settings.bitrate` | `medium` | Low = 2 Mbps · Medium = 6 Mbps · High = 12 Mbps |
-| Target FPS | `settings.fps` | `30` | 15 / 30 / 60 |
+| Target FPS | `settings.fps` | `30` | 15 / 30 / 60, also the recording rate |
+| Capture mode | `settings.captureMode` | `stream` | `photo` / `video` / `stream` |
 
 ### Build-time configuration
 
@@ -124,12 +125,48 @@ Bundle identifier: `com.mikan.ARStreamer`.
 
 ## Usage Instructions
 
+### Capture modes
+
+The capture screen has three modes, picked with the icon trio in the control bar. Streaming and recording are exclusive consumers of the camera frames, so starting one stops the other, and the mode is locked while either runs.
+
+| Mode | Primary button | Produces |
+|---|---|---|
+| Stream | Connect / Disconnect | RTP video with pose to the Mikan host (below) |
+| Video | Record / Stop | `Documents/take_YYYYMMDD_HHMMSS.mp4` (H.264 at the configured bitrate and FPS) plus `take_YYYYMMDD_HHMMSS.pose.json` |
+| Photo | Shutter | `Documents/take_YYYYMMDD_HHMMSS.jpg` (sensor orientation, no EXIF rotation) plus its one-frame `.pose.json` |
+
+The **marker reference** toggle (the viewfinder icon, shown in the two recording modes) arms the next capture as the marker reference for the most recent take: the same shot with MikanXR's origin ArUco marker in frame, named `<take>_marker.*`. It disarms after one capture. Capture the reference in the same app run as the take it belongs to: both pose tracks carry the same `session_id`, which is how the editor knows the solved alignment applies. Recordings finish before the app backgrounds, so a take is never truncated.
+
+Files are visible in the Files app and Finder (file sharing is enabled) and can be pulled from a script:
+
+```bash
+xcrun devicectl device copy from --device <deviceId> \
+  --domain-type appDataContainer --domain-identifier com.mikan.ARStreamer \
+  --source Documents/take_20260915_120000.mp4 --destination ./take_20260915_120000.mp4
+```
+
+Drop a take, its pose track, and the marker reference pair into a MikanXR project's `movies` folder and point a File Video Source at them; the editor's Align Camera flow then samples the reference recording.
+
+#### Pose track sidecar
+
+Every movie and photo gets a `<name>.pose.json` beside it, the same fields the RTP extension carries:
+
+```json
+{"format": "mikan-pose-track", "version": 1, "session_id": "<UUID per ARKit world origin>",
+ "image_width": 1920, "image_height": 1440, "first_capture_timestamp_us": 123456789,
+ "frames": [{"time_us": 0, "capture_timestamp_us": 123456789,
+             "transform": [16 floats, row-major camera-to-world, raw ARKit world space],
+             "fx": 1450.1, "fy": 1450.1, "cx": 960.0, "cy": 720.0}]}
+```
+
+`time_us` is relative to the first written frame and matches the movie's presentation times; a pose is only recorded for frames that reached the file. MikanXR's `docs/reference/videosources.md` is the authoritative description of how the editor consumes it.
+
 ### Streaming from the app
 
-1. Launch the app on a LiDAR device.
+1. Launch the app.
 2. Open **Settings** → enter the Mikan host IP and base port.
 3. Choose bitrate / FPS as needed.
-4. Tap **Connect**. The status indicator transitions **grey → yellow → green** (disconnected → connecting → streaming); the telemetry panel appears while active.
+4. In Stream mode, tap **Connect**. The status indicator transitions **grey → yellow → green** (disconnected → connecting → streaming); the telemetry panel appears while active.
 5. Tap **Disconnect** to stop.
 
 ### Driving a session programmatically
@@ -206,7 +243,9 @@ The iPhone **pushes** UDP to Mikan on a single RTP video stream; pose rides insi
 | `H264Encoder.swift` | VideoToolbox H.264 compression |
 | `H264RTPPacketizer.swift` | AVCC → Annex-B, RFC 6184 RTP packetization (single-NAL + FU-A); embeds pose in each packet's RTP header extension |
 | `UDPStreamer.swift` | UDP send with connection-state + error tracking |
-| `StreamingSession.swift` | Orchestrates capture → encode → packetize → send; publishes status + stats |
+| `StreamingSession.swift` | Orchestrates capture → encode → packetize → send; owns the recording and photo modes; publishes status + stats |
+| `MovieRecorder.swift` / `PhotoCapture.swift` | AVAssetWriter H.264 recording and JPEG stills, each with a pose track |
+| `PoseTrack.swift` / `CaptureStore.swift` | The pose track sidecar format and take naming in Documents |
 | `SettingsView.swift` / `AppSettings.swift` | Configuration UI + persistence |
 | `StatsOverlayView.swift` | Live telemetry overlay |
 
@@ -214,7 +253,7 @@ The iPhone **pushes** UDP to Mikan on a single RTP video stream; pose rides insi
 
 ## Testing
 
-Unit tests live in the `MikanARStreamerTests` target (H.264 encode, RTP packetization including pose-in-extension framing). They run on the Simulator — no device required.
+Unit tests live in the `MikanARStreamerTests` target (H.264 encode, RTP packetization including pose-in-extension framing, the pose track sidecar, movie recording, take naming). They run on the Simulator — no device required.
 
 ```bash
 xcodebuild test \
