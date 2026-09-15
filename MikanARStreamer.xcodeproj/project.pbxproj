@@ -41,6 +41,17 @@
 		AA7EE76C3015361300C4439E /* H264Encoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000017 /* H264Encoder.swift */; };
 		A100012E /* DebugLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000031 /* DebugLog.swift */; };
 		A100012D /* DebugChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000030 /* DebugChannel.swift */; };
+		A1000144 /* CaptureMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000038 /* CaptureMode.swift */; };
+		A1000145 /* PoseTrack.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000039 /* PoseTrack.swift */; };
+		A1000146 /* CaptureStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100003A /* CaptureStore.swift */; };
+		A1000147 /* MovieRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100003B /* MovieRecorder.swift */; };
+		A1000148 /* PhotoCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100003C /* PhotoCapture.swift */; };
+		A1000149 /* PoseTrack.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000039 /* PoseTrack.swift */; };
+		A100014A /* CaptureStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100003A /* CaptureStore.swift */; };
+		A100014B /* MovieRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100003B /* MovieRecorder.swift */; };
+		A100014C /* PoseTrackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100003D /* PoseTrackTests.swift */; };
+		A100014D /* CaptureStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100003E /* CaptureStoreTests.swift */; };
+		A100014E /* MovieRecorderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100003F /* MovieRecorderTests.swift */; };
 		AA7EE76D3015361300C4439E /* VideoToolbox.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A1000015 /* VideoToolbox.framework */; };
 		AA7EE76E3015361300C4439E /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A1000013 /* Foundation.framework */; };
 /* End PBXBuildFile section */
@@ -73,6 +84,14 @@
 		A1000035 /* StatusBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusBarView.swift; sourceTree = "<group>"; };
 		A1000036 /* VideoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoView.swift; sourceTree = "<group>"; };
 		A1000037 /* ScreenCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenCapture.swift; sourceTree = "<group>"; };
+		A1000038 /* CaptureMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureMode.swift; sourceTree = "<group>"; };
+		A1000039 /* PoseTrack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PoseTrack.swift; sourceTree = "<group>"; };
+		A100003A /* CaptureStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureStore.swift; sourceTree = "<group>"; };
+		A100003B /* MovieRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MovieRecorder.swift; sourceTree = "<group>"; };
+		A100003C /* PhotoCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoCapture.swift; sourceTree = "<group>"; };
+		A100003D /* PoseTrackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PoseTrackTests.swift; sourceTree = "<group>"; };
+		A100003E /* CaptureStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureStoreTests.swift; sourceTree = "<group>"; };
+		A100003F /* MovieRecorderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MovieRecorderTests.swift; sourceTree = "<group>"; };
 		A100001B /* AppSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSettings.swift; sourceTree = "<group>"; };
 		A100001C /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		A100001D /* StatsOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatsOverlayView.swift; sourceTree = "<group>"; };
@@ -127,6 +146,11 @@
 				A1000035 /* StatusBarView.swift */,
 				A1000036 /* VideoView.swift */,
 				A1000037 /* ScreenCapture.swift */,
+				A1000038 /* CaptureMode.swift */,
+				A1000039 /* PoseTrack.swift */,
+				A100003A /* CaptureStore.swift */,
+				A100003B /* MovieRecorder.swift */,
+				A100003C /* PhotoCapture.swift */,
 				A1000003 /* AppState.swift */,
 				A100001B /* AppSettings.swift */,
 				A100001C /* SettingsView.swift */,
@@ -173,6 +197,9 @@
 				A1000018 /* H264EncoderTests.swift */,
 				A100001A /* H264RTPPacketizerTests.swift */,
 				A1000033 /* H264SPSRewriterTests.swift */,
+				A100003D /* PoseTrackTests.swift */,
+				A100003E /* CaptureStoreTests.swift */,
+				A100003F /* MovieRecorderTests.swift */,
 			);
 			path = MikanARStreamerTests;
 			sourceTree = "<group>";
@@ -269,6 +296,11 @@
 				A1000141 /* StatusBarView.swift in Sources */,
 				A1000142 /* VideoView.swift in Sources */,
 				A1000143 /* ScreenCapture.swift in Sources */,
+				A1000144 /* CaptureMode.swift in Sources */,
+				A1000145 /* PoseTrack.swift in Sources */,
+				A1000146 /* CaptureStore.swift in Sources */,
+				A1000147 /* MovieRecorder.swift in Sources */,
+				A1000148 /* PhotoCapture.swift in Sources */,
 				A1000103 /* AppState.swift in Sources */,
 				A1000105 /* ARCaptureController.swift in Sources */,
 				A1000123 /* H264Encoder.swift in Sources */,
@@ -294,9 +326,15 @@
 				A100012D /* DebugChannel.swift in Sources */,
 				A1000126 /* H264RTPPacketizer.swift in Sources */,
 				A1000131 /* H264SPSRewriter.swift in Sources */,
+				A1000149 /* PoseTrack.swift in Sources */,
+				A100014A /* CaptureStore.swift in Sources */,
+				A100014B /* MovieRecorder.swift in Sources */,
 				A1000124 /* H264EncoderTests.swift in Sources */,
 				A1000127 /* H264RTPPacketizerTests.swift in Sources */,
 				A1000132 /* H264SPSRewriterTests.swift in Sources */,
+				A100014C /* PoseTrackTests.swift in Sources */,
+				A100014D /* CaptureStoreTests.swift in Sources */,
+				A100014E /* MovieRecorderTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

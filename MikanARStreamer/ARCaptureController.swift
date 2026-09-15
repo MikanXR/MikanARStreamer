@@ -64,6 +64,14 @@ final class ARCaptureController: NSObject, ARSessionDelegate, @unchecked Sendabl
 
     // MARK: - Public API
 
+    /// Identifies the ARKit world origin every emitted pose is expressed in.
+    /// One id per origin: the session is run without `.resetTracking`, so a
+    /// pause and resume relocalizes into the same map and the id holds for the
+    /// controller's lifetime. Anything that ever passes `.resetTracking` must
+    /// mint a new one, or captures on either side of the reset will claim a
+    /// shared frame they do not have.
+    let sessionId = UUID().uuidString
+
     /// Closure invoked for each emitted (throttled) frame.
     /// Called on ARKit's internal capture thread — do not block.
     var onFrameCaptured: (CapturedFrame) -> Void = { _ in }

@@ -75,6 +75,7 @@ enum SettingsKey {
     static let configured = "settings.configured"
     static let showFeaturePoints = "settings.showFeaturePoints"
     static let showStatistics = "settings.showStatistics"
+    static let captureMode = "settings.captureMode"
 }
 
 // MARK: - Defaults
@@ -90,6 +91,7 @@ enum SettingsDefault {
     /// show whether tracking is healthy before anything is streamed.
     static let showFeaturePoints = true
     static let showStatistics = true
+    static let captureMode = CaptureMode.stream
 }
 
 // MARK: - Settings snapshot → StreamingConfig
