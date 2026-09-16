@@ -76,6 +76,10 @@ enum SettingsKey {
     static let showFeaturePoints = "settings.showFeaturePoints"
     static let showStatistics = "settings.showStatistics"
     static let captureMode = "settings.captureMode"
+    /// Port of MikanXR's HTTP server, which the captures panel uploads to.
+    /// Separate from `basePort`: that one is the UDP video stream, this one
+    /// is a TCP service the editor already runs for its own asset endpoint.
+    static let uploadPort = "settings.uploadPort"
 }
 
 // MARK: - Defaults
@@ -92,6 +96,8 @@ enum SettingsDefault {
     static let showFeaturePoints = true
     static let showStatistics = true
     static let captureMode = CaptureMode.stream
+    /// Matches MikanXR's HTTP server default port.
+    static let uploadPort = 8090
 }
 
 // MARK: - Settings snapshot → StreamingConfig

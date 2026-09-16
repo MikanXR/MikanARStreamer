@@ -54,6 +54,10 @@
 		A100014E /* MovieRecorderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100003F /* MovieRecorderTests.swift */; };
 		AA7EE76D3015361300C4439E /* VideoToolbox.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A1000015 /* VideoToolbox.framework */; };
 		AA7EE76E3015361300C4439E /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A1000013 /* Foundation.framework */; };
+		A100014F /* CaptureUploader.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000040 /* CaptureUploader.swift */; };
+		A1000150 /* CaptureUploader.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000040 /* CaptureUploader.swift */; };
+		A1000151 /* CapturesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000041 /* CapturesView.swift */; };
+		A1000153 /* CaptureUploaderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000043 /* CaptureUploaderTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -97,6 +101,9 @@
 		A100001D /* StatsOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatsOverlayView.swift; sourceTree = "<group>"; };
 		A1000020 /* MikanARStreamer.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MikanARStreamer.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A1000021 /* MikanARStreamerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MikanARStreamerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A1000040 /* CaptureUploader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureUploader.swift; sourceTree = "<group>"; };
+		A1000041 /* CapturesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapturesView.swift; sourceTree = "<group>"; };
+		A1000043 /* CaptureUploaderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureUploaderTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -151,6 +158,8 @@
 				A100003A /* CaptureStore.swift */,
 				A100003B /* MovieRecorder.swift */,
 				A100003C /* PhotoCapture.swift */,
+				A1000040 /* CaptureUploader.swift */,
+				A1000041 /* CapturesView.swift */,
 				A1000003 /* AppState.swift */,
 				A100001B /* AppSettings.swift */,
 				A100001C /* SettingsView.swift */,
@@ -200,6 +209,7 @@
 				A100003D /* PoseTrackTests.swift */,
 				A100003E /* CaptureStoreTests.swift */,
 				A100003F /* MovieRecorderTests.swift */,
+				A1000043 /* CaptureUploaderTests.swift */,
 			);
 			path = MikanARStreamerTests;
 			sourceTree = "<group>";
@@ -301,6 +311,8 @@
 				A1000146 /* CaptureStore.swift in Sources */,
 				A1000147 /* MovieRecorder.swift in Sources */,
 				A1000148 /* PhotoCapture.swift in Sources */,
+				A100014F /* CaptureUploader.swift in Sources */,
+				A1000151 /* CapturesView.swift in Sources */,
 				A1000103 /* AppState.swift in Sources */,
 				A1000105 /* ARCaptureController.swift in Sources */,
 				A1000123 /* H264Encoder.swift in Sources */,
@@ -329,12 +341,14 @@
 				A1000149 /* PoseTrack.swift in Sources */,
 				A100014A /* CaptureStore.swift in Sources */,
 				A100014B /* MovieRecorder.swift in Sources */,
+				A1000150 /* CaptureUploader.swift in Sources */,
 				A1000124 /* H264EncoderTests.swift in Sources */,
 				A1000127 /* H264RTPPacketizerTests.swift in Sources */,
 				A1000132 /* H264SPSRewriterTests.swift in Sources */,
 				A100014C /* PoseTrackTests.swift in Sources */,
 				A100014D /* CaptureStoreTests.swift in Sources */,
 				A100014E /* MovieRecorderTests.swift in Sources */,
+				A1000153 /* CaptureUploaderTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

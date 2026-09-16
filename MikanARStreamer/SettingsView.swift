@@ -21,6 +21,7 @@ struct SettingsView: View {
 
     @AppStorage(SettingsKey.host) private var host: String = SettingsDefault.host
     @AppStorage(SettingsKey.basePort) private var basePort: Int = SettingsDefault.basePort
+    @AppStorage(SettingsKey.uploadPort) private var uploadPort: Int = SettingsDefault.uploadPort
     @AppStorage(SettingsKey.bitrate) private var bitrate: BitratePreset = SettingsDefault.bitrate
     @AppStorage(SettingsKey.fps) private var fps: TargetFPS = SettingsDefault.fps
     @AppStorage(SettingsKey.showFeaturePoints) private var showFeaturePoints: Bool =
@@ -87,6 +88,14 @@ struct SettingsView: View {
                     Text("Base Port")
                     Spacer()
                     Text("\(basePort)").foregroundStyle(.secondary)
+                }
+            }
+
+            Stepper(value: $uploadPort, in: 1...65535) {
+                HStack {
+                    Text("MikanXR HTTP Port")
+                    Spacer()
+                    Text("\(uploadPort)").foregroundStyle(.secondary)
                 }
             }
         }

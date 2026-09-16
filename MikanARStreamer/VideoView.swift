@@ -11,6 +11,7 @@ struct VideoView: View {
 
     @AppStorage(SettingsKey.host) private var host: String = SettingsDefault.host
     @AppStorage(SettingsKey.basePort) private var basePort: Int = SettingsDefault.basePort
+    @AppStorage(SettingsKey.uploadPort) private var uploadPort: Int = SettingsDefault.uploadPort
     @AppStorage(SettingsKey.bitrate) private var bitrate: BitratePreset = SettingsDefault.bitrate
     @AppStorage(SettingsKey.fps) private var fps: TargetFPS = SettingsDefault.fps
     @AppStorage(SettingsKey.configured) private var configured: Bool = SettingsDefault.configured
@@ -20,6 +21,7 @@ struct VideoView: View {
     @AppStorage(SettingsKey.captureMode) private var captureMode: CaptureMode = SettingsDefault.captureMode
 
     @State private var showSettings = false
+    @State private var showCaptures = false
     @State private var showPermissionAlert = false
     /// Whether the next capture is the marker reference for the last take.
     /// Disarms itself after one capture, since a reference is taken once.
@@ -143,6 +145,14 @@ struct VideoView: View {
                 showSettings = false
             })
         }
+        .sheet(isPresented: $showCaptures) {
+            CapturesView(
+                uploader: session.uploader,
+                host: host,
+                port: uploadPort,
+                onDone: { showCaptures = false }
+            )
+        }
         .alert("Camera Access Needed", isPresented: $showPermissionAlert) {
             Button("Open Settings") { openAppSettings() }
             Button("Cancel", role: .cancel) {}
@@ -164,6 +174,7 @@ struct VideoView: View {
             isActive: isActive,
             isMarkerArmed: markerArmed,
             onSettings: { showSettings = true },
+            onCaptures: { showCaptures = true },
             onSelectMode: { captureMode = $0 },
             onToggleMarker: { markerArmed.toggle() },
             onPrimaryAction: primaryAction

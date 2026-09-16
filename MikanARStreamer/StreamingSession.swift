@@ -118,6 +118,13 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     /// confirm a capture landed. Main thread only.
     @Published public var lastCaptureName: String?
 
+    // MARK: - Uploading
+
+    /// Sends captures to the editor's HTTP asset endpoint. Owned here rather
+    /// than by the captures sheet so the sheet and the `captures upload`
+    /// command share one queue, and so a transfer survives the sheet closing.
+    let uploader = CaptureUploader()
+
     // MARK: - Recording and photo capture
 
     /// Writes movies to the Documents directory. Owned for the app's lifetime

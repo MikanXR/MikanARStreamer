@@ -23,6 +23,7 @@ struct StatusBarView: View {
     let isActive: Bool
     let isMarkerArmed: Bool
     let onSettings: () -> Void
+    let onCaptures: () -> Void
     let onSelectMode: (CaptureMode) -> Void
     let onToggleMarker: () -> Void
     let onPrimaryAction: () -> Void
@@ -56,6 +57,14 @@ struct StatusBarView: View {
             Image(systemName: "gearshape.fill")
         }
         .accessibilityLabel("Settings")
+
+        // Disabled while a recording runs rather than hidden: the frames are
+        // still being written, so the file the sheet would list is incomplete.
+        Button(action: onCaptures) {
+            Image(systemName: "photo.stack")
+        }
+        .accessibilityLabel("Captures")
+        .disabled(recordingState != .idle)
 
         modePicker
 
