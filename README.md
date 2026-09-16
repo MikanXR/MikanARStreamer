@@ -106,6 +106,7 @@ Set these on the app's **Settings** screen; they persist across launches and can
 | Bitrate | `settings.bitrate` | `medium` | Low = 2 Mbps · Medium = 6 Mbps · High = 12 Mbps |
 | Target FPS | `settings.fps` | `30` | 15 / 30 / 60, also the recording rate |
 | Capture mode | `settings.captureMode` | `stream` | `photo` / `video` / `stream` |
+| MikanXR HTTP port | `settings.uploadPort` | `8090` | Port of MikanXR's HTTP server, used by the Captures panel |
 
 ### Build-time configuration
 
@@ -137,15 +138,17 @@ The capture screen has three modes, picked with the icon trio in the control bar
 
 The **marker reference** toggle (the viewfinder icon, shown in the two recording modes) arms the next capture as the marker reference for the most recent take: the same shot with MikanXR's origin ArUco marker in frame, named `<take>_marker.*`. It disarms after one capture. Capture the reference in the same app run as the take it belongs to: both pose tracks carry the same `session_id`, which is how the editor knows the solved alignment applies. Recordings finish before the app backgrounds, so a take is never truncated.
 
-Files are visible in the Files app and Finder (file sharing is enabled) and can be pulled from a script:
+A capture is audible as well as visible: the shutter click for a photo, and the start and stop tones for a recording.
 
-```bash
-xcrun devicectl device copy from --device <deviceId> \
-  --domain-type appDataContainer --domain-identifier com.mikan.ARStreamer \
-  --source Documents/take_20260915_120000.mp4 --destination ./take_20260915_120000.mp4
-```
+#### Captures panel
 
-Drop a take, its pose track, and the marker reference pair into a MikanXR project's `movies` folder and point a File Video Source at them; the editor's Align Camera flow then samples the reference recording.
+The photo-stack button in the control bar opens **Captures**, a list of everything on the phone. Each row shows a thumbnail, the take name, when it was shot, its size, a movie's length, a **Marker** badge for a marker reference, and a pose-track icon when a sidecar sits beside the file. Swipe a row to upload or delete it, or tap **Edit** to select several and use **Upload Selected** or **Delete Selected**. Deleting a capture removes its pose track too.
+
+Upload POSTs each file to MikanXR's HTTP server at `/assets/upload`, one file at a time: movies land in the project's `movies` folder, photos in `textures`, and each pose track follows its media. Set the destination with the **MikanXR HTTP Port** setting (`8090` by default) and the existing host field, and turn on **Allow connections from other machines** in the editor's HTTP Triggers panel, otherwise the server only answers the loopback address.
+
+As a fallback the files are visible in the Files app and Finder (file sharing is enabled), and `xcrun devicectl device copy from --domain-type appDataContainer --domain-identifier com.mikan.ARStreamer --source Documents/<name>` pulls one from a script.
+
+Once a take, its pose track, and the marker reference pair are in a MikanXR project's `movies` folder, point a File Video Source at them; the editor's Align Camera flow then samples the reference recording.
 
 #### Pose track sidecar
 
@@ -185,6 +188,22 @@ session.start(config: StreamingConfig(
 // ...
 session.stop()
 ```
+
+### Debug channel commands
+
+While MikanXR's ARKit debug channel is listening, `arkit send <command>` reaches the running app and the reply comes back as plain `name value` lines:
+
+| Command | Effect |
+|---|---|
+| `ping` | Replies `pong` |
+| `verbose [on\|off]` | Toggles the per-frame encode trace relay |
+| `stats` | Session counters, one per line |
+| `mode [photo\|video\|stream]` | Reads or sets the capture mode |
+| `capture [marker]` | Takes a photo and replies with its paths, size and dimensions |
+| `record [start [marker]\|stop]` | Starts or finishes a recording |
+| `captures list` | One line per capture: `<name> <photo\|movie> <bytes> <sidecar\|-> <marker\|->`, or `none` |
+| `captures upload <name>` | Queues that capture for upload and replies `queued <name>`; the outcome is logged to the editor |
+| `captures delete <name>` | Deletes the capture and its pose track |
 
 ### Validating output with the test receiver
 
@@ -245,7 +264,9 @@ The iPhone **pushes** UDP to Mikan on a single RTP video stream; pose rides insi
 | `UDPStreamer.swift` | UDP send with connection-state + error tracking |
 | `StreamingSession.swift` | Orchestrates capture → encode → packetize → send; owns the recording and photo modes; publishes status + stats |
 | `MovieRecorder.swift` / `PhotoCapture.swift` | AVAssetWriter H.264 recording and JPEG stills, each with a pose track |
-| `PoseTrack.swift` / `CaptureStore.swift` | The pose track sidecar format and take naming in Documents |
+| `PoseTrack.swift` / `CaptureStore.swift` | The pose track sidecar format, take naming, and listing what is in Documents |
+| `CaptureUploader.swift` / `CapturesView.swift` | Sequential HTTP upload of captures to MikanXR, and the Captures sheet that drives it |
+| `CaptureSounds.swift` | Shutter and record start/stop system sounds |
 | `SettingsView.swift` / `AppSettings.swift` | Configuration UI + persistence |
 | `StatsOverlayView.swift` | Live telemetry overlay |
 

@@ -383,6 +383,66 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
                 return ["usage: record [start [marker]|stop]"]
             }
         }
+
+        // Browsing and pushing what is already on disk, so an editor-side script
+        // can pull a take it just asked for without a cable. The upload runs on
+        // the session's own uploader, which is also what the captures sheet
+        // shows, and reports its outcome through DebugLog rather than the reply:
+        // a multi-megabyte transfer outlives the command's timeout.
+        DebugChannel.shared.registerCommand("captures") { [weak self] argument in
+            guard let self else { return ["session released"] }
+            let words = argument.split(separator: " ").map(String.init)
+            let usage = ["usage: captures [list|upload <name>|delete <name>]"]
+
+            switch words.first ?? "" {
+            case "", "list":
+                guard words.count <= 1 else { return usage }
+                let captures = CaptureStore.listCaptures()
+                guard !captures.isEmpty else { return ["none"] }
+                return captures.map { capture in
+                    "\(capture.name) \(capture.kind.rawValue) \(capture.byteCount) "
+                        + "\(capture.sidecarURL == nil ? "-" : "sidecar") "
+                        + "\(capture.isMarker ? "marker" : "-")"
+                }
+
+            case "upload":
+                guard words.count == 2 else { return ["usage: captures upload <name>"] }
+                let name = words[1]
+                guard let capture = CaptureStore.listCaptures().first(where: { $0.name == name }) else {
+                    return ["error no capture named \(name)"]
+                }
+                let destination = Self.storedUploadDestination()
+                Task { @MainActor in
+                    self.uploader.upload([capture], host: destination.host, port: destination.port)
+                }
+                return ["queued \(name)"]
+
+            case "delete":
+                guard words.count == 2 else { return ["usage: captures delete <name>"] }
+                let name = words[1]
+                guard let capture = CaptureStore.listCaptures().first(where: { $0.name == name }) else {
+                    return ["error no capture named \(name)"]
+                }
+                do {
+                    try CaptureStore.delete(capture)
+                    return ["deleted \(name)"]
+                } catch {
+                    return ["error \(error.localizedDescription)"]
+                }
+
+            default:
+                return usage
+            }
+        }
+    }
+
+    /// Where a command-driven upload goes: the same host the stream and the
+    /// debug channel use, on the editor's HTTP port.
+    private static func storedUploadDestination() -> (host: String, port: Int) {
+        let defaults = UserDefaults.standard
+        let host = defaults.string(forKey: SettingsKey.host) ?? SettingsDefault.host
+        let storedPort = defaults.integer(forKey: SettingsKey.uploadPort)
+        return (host, storedPort > 0 ? storedPort : SettingsDefault.uploadPort)
     }
 
     /// The bitrate and frame rate the settings screen persisted, for a recording
