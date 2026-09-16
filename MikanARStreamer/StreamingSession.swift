@@ -467,6 +467,7 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
             self?.movieRecorder.append(frame)
         }
         recordingState = .recording(since: Date())
+        CaptureSounds.play(.recordStart)
         return true
     }
 
@@ -482,6 +483,7 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
 
         captureController.onFrameCaptured = { _ in }
         recordingState = .finishing
+        CaptureSounds.play(.recordStop)
 
         let takeName = recordingTakeName
         let isMarker = recordingIsMarker
@@ -531,6 +533,8 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
                 return true
             }
             guard isFirst, let self else { return }
+
+            CaptureSounds.play(.shutter)
 
             // A JPEG encode is too slow for ARKit's delegate thread
             self._frameQueue.async {
