@@ -49,4 +49,101 @@ enum CaptureStore {
     static func relativePath(_ url: URL) -> String {
         "Documents/\(url.lastPathComponent)"
     }
+
+    // MARK: - Browsing what has been captured
+
+    /// Every photo and movie in `directory`, newest first, each paired with its
+    /// pose sidecar when one is on disk.
+    ///
+    /// Only the two media extensions this app writes are listed. A sidecar with
+    /// no media beside it is not a capture and is skipped, so a half-deleted
+    /// pair cannot appear as a row that has nothing to upload.
+    static func listCaptures(in directory: URL = documentsDirectory) -> [Capture] {
+        let manager = FileManager.default
+        let keys: [URLResourceKey] = [.creationDateKey, .contentModificationDateKey, .fileSizeKey]
+
+        guard let entries = try? manager.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: keys,
+            options: [.skipsHiddenFiles]
+        ) else {
+            return []
+        }
+
+        var captures: [Capture] = []
+        for entry in entries {
+            guard let kind = CaptureKind(fileExtension: entry.pathExtension) else { continue }
+
+            let values = try? entry.resourceValues(forKeys: Set(keys))
+            let sidecar = PoseTrack.sidecarURL(for: entry)
+
+            captures.append(Capture(
+                mediaURL: entry,
+                kind: kind,
+                sidecarURL: manager.fileExists(atPath: sidecar.path) ? sidecar : nil,
+                createdAt: values?.creationDate ?? values?.contentModificationDate ?? Date.distantPast,
+                byteCount: Int64(values?.fileSize ?? 0)
+            ))
+        }
+
+        // Name descending breaks a tie, which matters because take names carry
+        // the clock: two files written in the same second still order sensibly.
+        return captures.sorted {
+            $0.createdAt == $1.createdAt ? $0.name > $1.name : $0.createdAt > $1.createdAt
+        }
+    }
+
+    /// Remove a capture and its pose sidecar. A missing sidecar is not an error:
+    /// the media is what the user asked to delete, and a photo whose write was
+    /// interrupted may never have had one.
+    static func delete(_ capture: Capture) throws {
+        let manager = FileManager.default
+        try manager.removeItem(at: capture.mediaURL)
+
+        let sidecar = capture.sidecarURL ?? PoseTrack.sidecarURL(for: capture.mediaURL)
+        if manager.fileExists(atPath: sidecar.path) {
+            try manager.removeItem(at: sidecar)
+        }
+    }
+}
+
+// MARK: - Capture
+
+/// Which of the two media kinds a capture is. Derived from the extension rather
+/// than stored, because the file on disk is the only record that survives a
+/// relaunch.
+enum CaptureKind: String, Sendable {
+    case photo
+    case movie
+
+    init?(fileExtension: String) {
+        switch fileExtension.lowercased() {
+        case "jpg": self = .photo
+        case "mp4": self = .movie
+        default: return nil
+        }
+    }
+}
+
+/// One capture on disk: the media file, its pose sidecar if it has one, and the
+/// file facts a list row shows without touching the file again.
+struct Capture: Identifiable, Hashable, Sendable {
+    let mediaURL: URL
+    let kind: CaptureKind
+    /// The `<take>.pose.json` beside the media, or nil when none was written.
+    let sidecarURL: URL?
+    let createdAt: Date
+    let byteCount: Int64
+
+    var id: URL { mediaURL }
+
+    /// File name including the extension, which is what the upload and the
+    /// `captures` debug commands address a capture by.
+    var name: String { mediaURL.lastPathComponent }
+
+    /// The take name without the extension.
+    var takeName: String { mediaURL.deletingPathExtension().lastPathComponent }
+
+    /// Whether this is the marker reference for a take rather than a take.
+    var isMarker: Bool { takeName.hasSuffix("_marker") }
 }
