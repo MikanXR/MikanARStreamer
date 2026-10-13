@@ -4,9 +4,9 @@ import Foundation
 /// How far along one capture's upload is.
 ///
 /// A capture is one row in the list, so it gets one state even though it may put
-/// two files on the wire. `uploading` therefore carries a blended fraction: the
-/// media file spans 0 to 0.9 when a sidecar follows it, and the sidecar spans
-/// 0.9 to 1.0. With no sidecar the media spans the whole range.
+/// several files on the wire. `uploading` therefore carries a blended fraction,
+/// each file's share proportional to its size: a take's depth sidecars can
+/// outweigh its movie, so an equal split would stall the bar.
 enum UploadState: Equatable, Sendable {
     case idle
     case queued
@@ -48,7 +48,7 @@ final class CaptureUploader: ObservableObject {
 
     /// The MikanXR asset folder a capture belongs in. Movies feed a File Video
     /// Source, photos are consumed as textures by the marker alignment flow. A
-    /// pose sidecar goes to its media's folder, because the editor finds it by
+    /// sidecar goes to its media's folder, because the editor finds it by
     /// looking beside the media.
     nonisolated static func folderId(for kind: CaptureKind) -> String {
         switch kind {
@@ -134,48 +134,53 @@ final class CaptureUploader: ObservableObject {
         let capture = pending.capture
         let mediaURL = capture.mediaURL
         let folder = Self.folderId(for: capture.kind)
-        let mediaShare = capture.sidecarURL == nil ? 1.0 : 0.9
+
+        // The media goes first so its stored path is the one reported, and so
+        // a sidecar never lands in a project without the file it describes.
+        let files = [mediaURL] + capture.sidecarURLs
+        let shares = Self.progressShares(for: files)
 
         states[mediaURL] = .uploading(0)
 
-        let mediaResult = await put(
-            file: mediaURL,
-            name: capture.name,
-            folder: folder,
-            pending: pending,
-            progress: { [weak self] fraction in
-                Task { @MainActor in self?.states[mediaURL] = .uploading(fraction * mediaShare) }
-            })
+        var storedPath = capture.name
+        var completed = 0.0
+        for (index, file) in files.enumerated() {
+            let share = shares[index]
+            let base = completed
+            let result = await put(
+                file: file,
+                name: file.lastPathComponent,
+                folder: folder,
+                pending: pending,
+                progress: { [weak self] fraction in
+                    Task { @MainActor in self?.states[mediaURL] = .uploading(base + fraction * share) }
+                })
 
-        guard case .success(let storedPath) = mediaResult else {
-            if case .failure(let message) = mediaResult {
-                states[mediaURL] = .failed(message)
-                DebugLog.warning("CaptureUploader", "Upload of \(capture.name) failed: \(message)")
+            switch result {
+            case .success(let path):
+                if index == 0 { storedPath = path }
+            case .failure(let message):
+                let label = index == 0 ? message : "\(file.lastPathComponent): \(message)"
+                states[mediaURL] = .failed(label)
+                DebugLog.warning("CaptureUploader", "Upload of \(file.lastPathComponent) failed: \(message)")
+                return
             }
-            return
-        }
-
-        guard let sidecarURL = capture.sidecarURL else {
-            finish(mediaURL, storedPath: storedPath, name: capture.name)
-            return
-        }
-
-        let sidecarResult = await put(
-            file: sidecarURL,
-            name: sidecarURL.lastPathComponent,
-            folder: folder,
-            pending: pending,
-            progress: { [weak self] fraction in
-                Task { @MainActor in self?.states[mediaURL] = .uploading(mediaShare + fraction * (1 - mediaShare)) }
-            })
-
-        if case .failure(let message) = sidecarResult {
-            states[mediaURL] = .failed("pose track: \(message)")
-            DebugLog.warning("CaptureUploader", "Upload of \(sidecarURL.lastPathComponent) failed: \(message)")
-            return
+            completed += share
         }
 
         finish(mediaURL, storedPath: storedPath, name: capture.name)
+    }
+
+    /// Each file's fraction of the row's progress bar, by size. A file whose
+    /// size cannot be read counts as one byte, so it still gets a sliver.
+    nonisolated static func progressShares(for files: [URL]) -> [Double] {
+        let sizes = files.map { url -> Double in
+            let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
+            let bytes = (attributes?[.size] as? NSNumber)?.doubleValue ?? 0
+            return max(bytes, 1)
+        }
+        let total = sizes.reduce(0, +)
+        return sizes.map { $0 / total }
     }
 
     private func finish(_ mediaURL: URL, storedPath: String, name: String) {

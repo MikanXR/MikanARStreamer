@@ -418,7 +418,8 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
                 return captures.map { capture in
                     "\(capture.name) \(capture.kind.rawValue) \(capture.byteCount) "
                         + "\(capture.sidecarURL == nil ? "-" : "sidecar") "
-                        + "\(capture.isMarker ? "marker" : "-")"
+                        + "\(capture.isMarker ? "marker" : "-") "
+                        + "\(capture.hasDepth ? "depth" : "-")"
                 }
 
             case "upload":

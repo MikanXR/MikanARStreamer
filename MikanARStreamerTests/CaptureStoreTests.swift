@@ -67,6 +67,33 @@ final class CaptureStoreTests: XCTestCase {
         XCTAssertNil(photo.sidecarURL)
     }
 
+    func testListPairsDepthSidecars() throws {
+        let directory = try makeTemporaryDirectory()
+        try write("take_a.mp4", in: directory)
+        try write("take_a.pose.json", in: directory)
+        try write("take_a.depth.bin", in: directory)
+        try write("take_a.conf.bin", in: directory)
+        // A movie with only one of the two depth files is not a depth take.
+        try write("take_b.mp4", in: directory)
+        try write("take_b.depth.bin", in: directory)
+
+        let captures = CaptureStore.listCaptures(in: directory)
+        XCTAssertEqual(Set(captures.map(\.name)), ["take_a.mp4", "take_b.mp4"])
+
+        let full = try XCTUnwrap(captures.first { $0.name == "take_a.mp4" })
+        XCTAssertTrue(full.hasDepth)
+        XCTAssertEqual(full.depthURL?.lastPathComponent, "take_a.depth.bin")
+        XCTAssertEqual(full.confidenceURL?.lastPathComponent, "take_a.conf.bin")
+        XCTAssertEqual(
+            full.sidecarURLs.map(\.lastPathComponent),
+            ["take_a.pose.json", "take_a.depth.bin", "take_a.conf.bin"])
+
+        let half = try XCTUnwrap(captures.first { $0.name == "take_b.mp4" })
+        XCTAssertFalse(half.hasDepth)
+        XCTAssertNil(half.sidecarURL)
+        XCTAssertEqual(half.sidecarURLs, [])
+    }
+
     func testMarkerDetection() throws {
         let directory = try makeTemporaryDirectory()
         try write("take_a.mp4", in: directory)
@@ -102,6 +129,19 @@ final class CaptureStoreTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent("take_a.mp4").path))
         XCTAssertFalse(
             FileManager.default.fileExists(atPath: directory.appendingPathComponent("take_a.pose.json").path))
+    }
+
+    func testDeleteRemovesDepthSidecars() throws {
+        let directory = try makeTemporaryDirectory()
+        for name in ["take_a.mp4", "take_a.pose.json", "take_a.depth.bin", "take_a.conf.bin"] {
+            try write(name, in: directory)
+        }
+
+        let capture = try XCTUnwrap(CaptureStore.listCaptures(in: directory).first)
+        try CaptureStore.delete(capture)
+
+        let remaining = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+        XCTAssertEqual(remaining, [])
     }
 
     func testDeleteWithoutSidecarSucceeds() throws {

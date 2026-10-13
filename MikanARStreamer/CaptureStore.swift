@@ -53,11 +53,11 @@ enum CaptureStore {
     // MARK: - Browsing what has been captured
 
     /// Every photo and movie in `directory`, newest first, each paired with its
-    /// pose sidecar when one is on disk.
+    /// pose sidecar and its depth sidecars when they are on disk.
     ///
     /// Only the two media extensions this app writes are listed. A sidecar with
     /// no media beside it is not a capture and is skipped, so a half-deleted
-    /// pair cannot appear as a row that has nothing to upload.
+    /// set cannot appear as a row that has nothing to upload.
     static func listCaptures(in directory: URL = documentsDirectory) -> [Capture] {
         let manager = FileManager.default
         let keys: [URLResourceKey] = [.creationDateKey, .contentModificationDateKey, .fileSizeKey]
@@ -76,11 +76,15 @@ enum CaptureStore {
 
             let values = try? entry.resourceValues(forKeys: Set(keys))
             let sidecar = PoseTrack.sidecarURL(for: entry)
+            let depth = DepthTrack.depthSidecarURL(for: entry)
+            let confidence = DepthTrack.confidenceSidecarURL(for: entry)
 
             captures.append(Capture(
                 mediaURL: entry,
                 kind: kind,
                 sidecarURL: manager.fileExists(atPath: sidecar.path) ? sidecar : nil,
+                depthURL: manager.fileExists(atPath: depth.path) ? depth : nil,
+                confidenceURL: manager.fileExists(atPath: confidence.path) ? confidence : nil,
                 createdAt: values?.creationDate ?? values?.contentModificationDate ?? Date.distantPast,
                 byteCount: Int64(values?.fileSize ?? 0)
             ))
@@ -93,15 +97,19 @@ enum CaptureStore {
         }
     }
 
-    /// Remove a capture and its pose sidecar. A missing sidecar is not an error:
-    /// the media is what the user asked to delete, and a photo whose write was
-    /// interrupted may never have had one.
+    /// Remove a capture and every sidecar beside it. A missing sidecar is not
+    /// an error: the media is what the user asked to delete, and a photo whose
+    /// write was interrupted may never have had one.
     static func delete(_ capture: Capture) throws {
         let manager = FileManager.default
         try manager.removeItem(at: capture.mediaURL)
 
-        let sidecar = capture.sidecarURL ?? PoseTrack.sidecarURL(for: capture.mediaURL)
-        if manager.fileExists(atPath: sidecar.path) {
+        let sidecars = [
+            PoseTrack.sidecarURL(for: capture.mediaURL),
+            DepthTrack.depthSidecarURL(for: capture.mediaURL),
+            DepthTrack.confidenceSidecarURL(for: capture.mediaURL)
+        ]
+        for sidecar in sidecars where manager.fileExists(atPath: sidecar.path) {
             try manager.removeItem(at: sidecar)
         }
     }
@@ -125,17 +133,36 @@ enum CaptureKind: String, Sendable {
     }
 }
 
-/// One capture on disk: the media file, its pose sidecar if it has one, and the
-/// file facts a list row shows without touching the file again.
+/// One capture on disk: the media file, the sidecars beside it, and the file
+/// facts a list row shows without touching the file again.
 struct Capture: Identifiable, Hashable, Sendable {
     let mediaURL: URL
     let kind: CaptureKind
     /// The `<take>.pose.json` beside the media, or nil when none was written.
     let sidecarURL: URL?
+    /// The `<take>.depth.bin` and `<take>.conf.bin` beside a movie that
+    /// recorded LiDAR depth, or nil for one that did not.
+    let depthURL: URL?
+    let confidenceURL: URL?
     let createdAt: Date
     let byteCount: Int64
 
     var id: URL { mediaURL }
+
+    /// Whether both depth sidecars are present. One without the other is a
+    /// broken take, and is neither shown nor uploaded as having depth.
+    var hasDepth: Bool { depthURL != nil && confidenceURL != nil }
+
+    /// Every sidecar to send or delete with the media, in upload order.
+    var sidecarURLs: [URL] {
+        var urls: [URL] = []
+        if let sidecarURL { urls.append(sidecarURL) }
+        if hasDepth, let depthURL, let confidenceURL {
+            urls.append(depthURL)
+            urls.append(confidenceURL)
+        }
+        return urls
+    }
 
     /// File name including the extension, which is what the upload and the
     /// `captures` debug commands address a capture by.

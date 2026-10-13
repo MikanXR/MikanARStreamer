@@ -265,6 +265,13 @@ private struct CaptureRow: View {
                     .foregroundStyle(.secondary)
                     .accessibilityLabel("Has pose track")
             }
+
+            if capture.hasDepth {
+                Image(systemName: "cube.transparent")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel("Has depth track")
+            }
         }
     }
 

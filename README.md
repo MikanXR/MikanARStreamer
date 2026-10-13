@@ -144,9 +144,9 @@ A video take also records the LiDAR. For the span of the take the ARKit session 
 
 #### Captures panel
 
-The photo-stack button in the control bar opens **Captures**, a list of everything on the phone. Each row shows a thumbnail, the take name, when it was shot, its size, a movie's length, a **Marker** badge for a marker reference, and a pose-track icon when a sidecar sits beside the file. Swipe a row to upload or delete it, or tap **Edit** to select several and use **Upload Selected** or **Delete Selected**. Deleting a capture removes its pose track too.
+The photo-stack button in the control bar opens **Captures**, a list of everything on the phone. Each row shows a thumbnail, the take name, when it was shot, its size, a movie's length, a **Marker** badge for a marker reference, a pose-track icon when a sidecar sits beside the file, and a cube icon when the depth sidecars do. Swipe a row to upload or delete it, or tap **Edit** to select several and use **Upload Selected** or **Delete Selected**. Deleting a capture removes its sidecars too.
 
-Upload POSTs each file to MikanXR's HTTP server at `/assets/upload`, one file at a time: movies land in the project's `movies` folder, photos in `textures`, and each pose track follows its media. Set the destination with the **MikanXR HTTP Port** setting (`8090` by default) and the existing host field, and turn on **Allow connections from other machines** in the editor's HTTP Triggers panel, otherwise the server only answers the loopback address.
+Upload POSTs each file to MikanXR's HTTP server at `/assets/upload`, one file at a time: movies land in the project's `movies` folder, photos in `textures`, and each sidecar follows its media. A row's progress is weighted by file size, since a take's depth sidecars can outweigh its movie. Set the destination with the **MikanXR HTTP Port** setting (`8090` by default) and the existing host field, and turn on **Allow connections from other machines** in the editor's HTTP Triggers panel, otherwise the server only answers the loopback address.
 
 As a fallback the files are visible in the Files app and Finder (file sharing is enabled), and `xcrun devicectl device copy from --domain-type appDataContainer --domain-identifier com.mikan.ARStreamer --source Documents/<name>` pulls one from a script.
 
@@ -208,9 +208,9 @@ While MikanXR's ARKit debug channel is listening, `arkit send <command>` reaches
 | `mode [photo\|video\|stream]` | Reads or sets the capture mode |
 | `capture [marker]` | Takes a photo and replies with its paths, size and dimensions |
 | `record [start [marker]\|stop]` | Starts or finishes a recording; `record` and `record start` reply with `depth on\|off`, and `record stop` adds the depth sidecar paths and frame counts when depth was recorded |
-| `captures list` | One line per capture: `<name> <photo\|movie> <bytes> <sidecar\|-> <marker\|->`, or `none` |
+| `captures list` | One line per capture: `<name> <photo\|movie> <bytes> <sidecar\|-> <marker\|-> <depth\|->`, or `none` |
 | `captures upload <name>` | Queues that capture for upload and replies `queued <name>`; the outcome is logged to the editor |
-| `captures delete <name>` | Deletes the capture and its pose track |
+| `captures delete <name>` | Deletes the capture and its sidecars |
 
 ### Validating output with the test receiver
 
