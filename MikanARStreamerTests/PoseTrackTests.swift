@@ -101,7 +101,58 @@ final class PoseTrackTests: XCTestCase {
             XCTAssertTrue(text.contains(key), "missing key \(key) in\n\(text)")
         }
         XCTAssertTrue(text.contains("\"mikan-pose-track\""))
+        XCTAssertTrue(text.contains("\"version\" : 2"))
         XCTAssertFalse(text.contains("sessionId"), "camelCase key leaked into the JSON")
+        for key in ["\"depth_width\"", "\"depth_height\"", "\"depth_unit_mm\""] {
+            XCTAssertFalse(text.contains(key), "a track without depth must not carry \(key)")
+        }
+    }
+
+    // MARK: - Depth header
+
+    /// The depth keys appear only once the recorder declares a record size,
+    /// and then describe the binary sidecars' layout.
+    func testDepthHeaderIsWrittenWhenDeclared() throws {
+        let writer = PoseTrackWriter(sessionId: "s", imageWidth: 1920, imageHeight: 1440)
+        writer.append(Self.frame(timestampUs: 1_000))
+        XCTAssertFalse(writer.track().hasDepthTrack)
+
+        writer.setDepthRecordSize(width: 256, height: 192)
+        let track = writer.track()
+        XCTAssertTrue(track.hasDepthTrack)
+        XCTAssertEqual(track.depthWidth, 256)
+        XCTAssertEqual(track.depthHeight, 192)
+        XCTAssertEqual(track.depthUnitMm, 1)
+
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PoseTrackTests-\(UUID().uuidString).pose.json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try writer.write(to: url)
+
+        let text = try String(contentsOf: url, encoding: .utf8)
+        XCTAssertTrue(text.contains("\"depth_width\" : 256"), text)
+        XCTAssertTrue(text.contains("\"depth_height\" : 192"), text)
+        XCTAssertTrue(text.contains("\"depth_unit_mm\" : 1"), text)
+
+        let decoded = try JSONDecoder().decode(PoseTrack.self, from: Data(contentsOf: url))
+        XCTAssertEqual(decoded.version, 2)
+        XCTAssertEqual(decoded.depthWidth, 256)
+    }
+
+    /// A version 1 track, which has no depth keys, still decodes.
+    func testVersionOneTrackDecodes() throws {
+        let json = """
+        {"format": "mikan-pose-track", "version": 1, "session_id": "s",
+         "image_width": 4, "image_height": 3, "first_capture_timestamp_us": 5,
+         "frames": [{"time_us": 0, "capture_timestamp_us": 5,
+                     "transform": [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1],
+                     "fx": 1, "fy": 1, "cx": 2, "cy": 1.5}]}
+        """
+        let decoded = try JSONDecoder().decode(PoseTrack.self, from: Data(json.utf8))
+        XCTAssertEqual(decoded.version, 1)
+        XCTAssertFalse(decoded.hasDepthTrack)
+        XCTAssertNil(decoded.depthUnitMm)
+        XCTAssertEqual(decoded.frames.count, 1)
     }
 
     // MARK: - Rebasing

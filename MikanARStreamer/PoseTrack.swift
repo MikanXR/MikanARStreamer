@@ -38,7 +38,11 @@ struct PoseTrackFrame: Codable, Sendable {
 /// already happened.
 struct PoseTrack: Codable, Sendable {
     static let formatName = "mikan-pose-track"
-    static let currentVersion = 1
+    /// Version 2 added the optional depth header. The frame records are
+    /// unchanged, so a version 1 reader that ignores unknown keys still reads
+    /// the track, and a version 2 track without depth sidecars reads as a
+    /// version 1 track with a different number in it.
+    static let currentVersion = 2
 
     let format: String
     let version: Int
@@ -49,7 +53,15 @@ struct PoseTrack: Codable, Sendable {
     let imageHeight: Int
     /// The capture timestamp every frame's `timeUs` is measured from.
     let firstCaptureTimestampUs: UInt64
+    /// Present only when `<stem>.depth.bin` and `<stem>.conf.bin` were written
+    /// beside the movie: the size of one record in those files, and the size
+    /// of one depth unit in millimetres. Record index equals frame index.
+    let depthWidth: Int?
+    let depthHeight: Int?
+    let depthUnitMm: Double?
     let frames: [PoseTrackFrame]
+
+    var hasDepthTrack: Bool { depthWidth != nil && depthHeight != nil }
 
     enum CodingKeys: String, CodingKey {
         case format
@@ -58,6 +70,9 @@ struct PoseTrack: Codable, Sendable {
         case imageWidth = "image_width"
         case imageHeight = "image_height"
         case firstCaptureTimestampUs = "first_capture_timestamp_us"
+        case depthWidth = "depth_width"
+        case depthHeight = "depth_height"
+        case depthUnitMm = "depth_unit_mm"
         case frames
     }
 
@@ -84,6 +99,8 @@ final class PoseTrackWriter {
 
     private var firstCaptureTimestampUs: UInt64?
     private var frames: [PoseTrackFrame] = []
+    private var depthWidth: Int?
+    private var depthHeight: Int?
 
     init(sessionId: String, imageWidth: Int, imageHeight: Int) {
         self.sessionId = sessionId
@@ -92,6 +109,14 @@ final class PoseTrackWriter {
     }
 
     var frameCount: Int { frames.count }
+
+    /// Declare the depth sidecars' record size. Set once the recorder knows
+    /// it, which is after the first depth frame rather than at start, and
+    /// left unset for a track with no depth beside it.
+    func setDepthRecordSize(width: Int, height: Int) {
+        depthWidth = width
+        depthHeight = height
+    }
 
     /// Record a frame's pose. The first frame appended defines time zero for the
     /// track. Timestamps come from ARKit's monotonic clock so a later frame is
@@ -122,6 +147,9 @@ final class PoseTrackWriter {
             imageWidth: imageWidth,
             imageHeight: imageHeight,
             firstCaptureTimestampUs: firstCaptureTimestampUs ?? 0,
+            depthWidth: depthWidth,
+            depthHeight: depthHeight,
+            depthUnitMm: depthWidth != nil ? DepthTrack.unitMillimetres : nil,
             frames: frames
         )
     }

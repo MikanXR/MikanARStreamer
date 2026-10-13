@@ -146,6 +146,158 @@ final class MovieRecorderTests: XCTestCase, @unchecked Sendable {
         }
     }
 
+    /// With depth asked for, every written movie frame gets one record in each
+    /// sidecar, a frame without depth gets a zero record, and the pose track
+    /// declares the record size.
+    func testRecordsDepthSidecarsInLockstep() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("MovieRecorderTests-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let movieURL = directory.appendingPathComponent("take.mp4")
+
+        let recorder = MovieRecorder()
+        do {
+            try recorder.start(url: movieURL, width: 64, height: 48, fps: 30, bitrate: 500_000,
+                               sessionId: "test-session", recordDepth: true)
+        } catch {
+            #if targetEnvironment(simulator)
+            if Self.isEncoderAvailabilityError(error) {
+                throw XCTSkip("No H.264 encoder on the simulator: \(error)")
+            }
+            #endif
+            throw error
+        }
+
+        let depthWidth = 8, depthHeight = 6
+        for i in 0..<6 {
+            // The third frame has no depth, as a frame before the sensor warms up would not.
+            let depth: DepthFrame? = i == 2 ? nil : DepthFrame(
+                width: depthWidth,
+                height: depthHeight,
+                depthMillimetres: [UInt16](repeating: UInt16(100 + i), count: depthWidth * depthHeight),
+                confidence: [UInt8](repeating: 2, count: depthWidth * depthHeight))
+            recorder.append(CapturedFrame(
+                frameSeq: UInt32(i),
+                captureTimestampUs: 10_000_000 + UInt64(i) * 33_333,
+                colorPixelBuffer: try makePixelBuffer(width: 64, height: 48, color: 0xFF00FF00),
+                transform: simd_float4x4(1),
+                intrinsics: simd_float3x3(1),
+                imageResolution: CGSize(width: 64, height: 48),
+                depth: depth
+            ))
+        }
+
+        let finished = expectation(description: "recording finished")
+        let box = ResultBox()
+        recorder.finish { result in
+            box.value = result
+            finished.fulfill()
+        }
+        wait(for: [finished], timeout: 15)
+
+        let result: MovieRecordingResult
+        switch try XCTUnwrap(box.value) {
+        case .success(let value):
+            result = value
+        case .failure(let error):
+            #if targetEnvironment(simulator)
+            if Self.isEncoderAvailabilityError(error) {
+                throw XCTSkip("No H.264 encoder on the simulator: \(error)")
+            }
+            #endif
+            XCTFail("finish failed: \(error)")
+            return
+        }
+
+        let depth = try XCTUnwrap(result.depthTrack)
+        XCTAssertEqual(depth.depthURL, DepthTrack.depthSidecarURL(for: movieURL))
+        XCTAssertEqual(depth.confidenceURL, DepthTrack.confidenceSidecarURL(for: movieURL))
+        XCTAssertEqual(depth.width, depthWidth)
+        XCTAssertEqual(depth.height, depthHeight)
+        XCTAssertEqual(depth.framesWritten + depth.framesMissing, result.framesWritten)
+
+        let recordPixels = depthWidth * depthHeight
+        let depthBytes = try XCTUnwrap(
+            try FileManager.default.attributesOfItem(atPath: depth.depthURL.path)[.size] as? NSNumber).intValue
+        let confidenceBytes = try XCTUnwrap(
+            try FileManager.default.attributesOfItem(atPath: depth.confidenceURL.path)[.size] as? NSNumber).intValue
+        XCTAssertEqual(depthBytes, result.framesWritten * recordPixels * 2)
+        XCTAssertEqual(confidenceBytes, result.framesWritten * recordPixels)
+
+        let track = try JSONDecoder().decode(PoseTrack.self, from: Data(contentsOf: result.poseTrackURL))
+        XCTAssertEqual(track.frames.count, result.framesWritten)
+        XCTAssertEqual(track.depthWidth, depthWidth)
+        XCTAssertEqual(track.depthHeight, depthHeight)
+        XCTAssertEqual(track.depthUnitMm, 1)
+
+        // Record i matches frame i: the dropped-depth frame reads as zeros.
+        if result.framesWritten == 6, depth.framesMissing == 1 {
+            let data = try Data(contentsOf: depth.depthURL)
+            let values: [UInt16] = data.withUnsafeBytes { Array($0.bindMemory(to: UInt16.self)) }
+            XCTAssertEqual(values[0], 100)
+            XCTAssertEqual(values[1 * recordPixels], 101)
+            XCTAssertEqual(values[2 * recordPixels], 0)
+            XCTAssertEqual(values[3 * recordPixels], 103)
+        }
+    }
+
+    /// Asking for depth on a take whose frames never carry any leaves no
+    /// sidecar files and no depth header.
+    func testNoDepthFramesLeavesNoSidecars() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("MovieRecorderTests-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let movieURL = directory.appendingPathComponent("take.mp4")
+
+        let recorder = MovieRecorder()
+        do {
+            try recorder.start(url: movieURL, width: 64, height: 48, fps: 30, bitrate: 500_000,
+                               sessionId: "test-session", recordDepth: true)
+        } catch {
+            #if targetEnvironment(simulator)
+            if Self.isEncoderAvailabilityError(error) {
+                throw XCTSkip("No H.264 encoder on the simulator: \(error)")
+            }
+            #endif
+            throw error
+        }
+        for i in 0..<3 {
+            recorder.append(CapturedFrame(
+                frameSeq: UInt32(i),
+                captureTimestampUs: 10_000_000 + UInt64(i) * 33_333,
+                colorPixelBuffer: try makePixelBuffer(width: 64, height: 48, color: 0xFF0000FF),
+                transform: simd_float4x4(1),
+                intrinsics: simd_float3x3(1),
+                imageResolution: CGSize(width: 64, height: 48)
+            ))
+        }
+
+        let finished = expectation(description: "recording finished")
+        let box = ResultBox()
+        recorder.finish { result in
+            box.value = result
+            finished.fulfill()
+        }
+        wait(for: [finished], timeout: 15)
+
+        guard case .success(let result) = try XCTUnwrap(box.value) else {
+            #if targetEnvironment(simulator)
+            if case .failure(let error) = box.value!, Self.isEncoderAvailabilityError(error) {
+                throw XCTSkip("No H.264 encoder on the simulator: \(error)")
+            }
+            #endif
+            XCTFail("finish failed")
+            return
+        }
+        XCTAssertNil(result.depthTrack)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: DepthTrack.depthSidecarURL(for: movieURL).path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: DepthTrack.confidenceSidecarURL(for: movieURL).path))
+        let track = try JSONDecoder().decode(PoseTrack.self, from: Data(contentsOf: result.poseTrackURL))
+        XCTAssertFalse(track.hasDepthTrack)
+    }
+
     func testFinishWithoutStartFails() throws {
         let recorder = MovieRecorder()
         let finished = expectation(description: "finish reported")

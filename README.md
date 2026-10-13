@@ -133,12 +133,14 @@ The capture screen has three modes, picked with the icon trio in the control bar
 | Mode | Primary button | Produces |
 |---|---|---|
 | Stream | Connect / Disconnect | RTP video with pose to the Mikan host (below) |
-| Video | Record / Stop | `Documents/take_YYYYMMDD_HHMMSS.mp4` (H.264 at the configured bitrate and FPS) plus `take_YYYYMMDD_HHMMSS.pose.json` |
+| Video | Record / Stop | `Documents/take_YYYYMMDD_HHMMSS.mp4` (H.264 at the configured bitrate and FPS) plus `take_YYYYMMDD_HHMMSS.pose.json`, and on a LiDAR device the `.depth.bin` and `.conf.bin` depth sidecars |
 | Photo | Shutter | `Documents/take_YYYYMMDD_HHMMSS.jpg` (sensor orientation, no EXIF rotation) plus its one-frame `.pose.json` |
 
 The **marker reference** toggle (the viewfinder icon, shown in the two recording modes) arms the next capture as the marker reference for the most recent take: the same shot with MikanXR's origin ArUco marker in frame, named `<take>_marker.*`. It disarms after one capture. Capture the reference in the same app run as the take it belongs to: both pose tracks carry the same `session_id`, which is how the editor knows the solved alignment applies. Recordings finish before the app backgrounds, so a take is never truncated.
 
 A capture is audible as well as visible: the shutter click for a photo, and the start and stop tones for a recording.
+
+A video take also records the LiDAR. For the span of the take the ARKit session runs with `.sceneDepth` (the raw per-frame depth, not the smoothed variant) and autofocus off so the recorded intrinsics hold still, and each written movie frame's 256x192 depth and confidence maps go to two binary sidecars (below). The LiDAR is handed back when the take finishes; streaming and the marker reference take never use it. A device without LiDAR records video and pose only.
 
 #### Captures panel
 
@@ -155,14 +157,19 @@ Once a take, its pose track, and the marker reference pair are in a MikanXR proj
 Every movie and photo gets a `<name>.pose.json` beside it, the same fields the RTP extension carries:
 
 ```json
-{"format": "mikan-pose-track", "version": 1, "session_id": "<UUID per ARKit world origin>",
+{"format": "mikan-pose-track", "version": 2, "session_id": "<UUID per ARKit world origin>",
  "image_width": 1920, "image_height": 1440, "first_capture_timestamp_us": 123456789,
+ "depth_width": 256, "depth_height": 192, "depth_unit_mm": 1,
  "frames": [{"time_us": 0, "capture_timestamp_us": 123456789,
              "transform": [16 floats, row-major camera-to-world, raw ARKit world space],
              "fx": 1450.1, "fy": 1450.1, "cx": 960.0, "cy": 720.0}]}
 ```
 
 `time_us` is relative to the first written frame and matches the movie's presentation times; a pose is only recorded for frames that reached the file. MikanXR's `docs/reference/videosources.md` is the authoritative description of how the editor consumes it.
+
+#### Depth sidecars
+
+A video take on a LiDAR device also gets `<name>.depth.bin` and `<name>.conf.bin`. Both are headerless arrays of fixed-size records, one per movie frame, in the same order as the pose track's `frames`, so record `i` is the depth of frame `i` and pose `i`. A depth record is `depth_width * depth_height` little-endian uint16 values in `depth_unit_mm` millimetres (0 where the sensor reported nothing), a confidence record the same count of uint8 values with ARKit's 0 low / 1 medium / 2 high. The three `depth_*` keys appear in the pose track only when the sidecars exist. The depth camera's intrinsics are the frame's colour intrinsics scaled by `depth_width / image_width` and `depth_height / image_height`. A frame that reached the movie before the sensor delivered is a zero record, so the files never fall out of step with the pose track.
 
 ### Streaming from the app
 
@@ -197,10 +204,10 @@ While MikanXR's ARKit debug channel is listening, `arkit send <command>` reaches
 |---|---|
 | `ping` | Replies `pong` |
 | `verbose [on\|off]` | Toggles the per-frame encode trace relay |
-| `stats` | Session counters, one per line |
+| `stats` | Session counters, one per line, including `depthFramesWritten` for the recording in progress |
 | `mode [photo\|video\|stream]` | Reads or sets the capture mode |
 | `capture [marker]` | Takes a photo and replies with its paths, size and dimensions |
-| `record [start [marker]\|stop]` | Starts or finishes a recording |
+| `record [start [marker]\|stop]` | Starts or finishes a recording; `record` and `record start` reply with `depth on\|off`, and `record stop` adds the depth sidecar paths and frame counts when depth was recorded |
 | `captures list` | One line per capture: `<name> <photo\|movie> <bytes> <sidecar\|-> <marker\|->`, or `none` |
 | `captures upload <name>` | Queues that capture for upload and replies `queued <name>`; the outcome is logged to the editor |
 | `captures delete <name>` | Deletes the capture and its pose track |
@@ -264,7 +271,7 @@ The iPhone **pushes** UDP to Mikan on a single RTP video stream; pose rides insi
 | `UDPStreamer.swift` | UDP send with connection-state + error tracking |
 | `StreamingSession.swift` | Orchestrates capture → encode → packetize → send; owns the recording and photo modes; publishes status + stats |
 | `MovieRecorder.swift` / `PhotoCapture.swift` | AVAssetWriter H.264 recording and JPEG stills, each with a pose track |
-| `PoseTrack.swift` / `CaptureStore.swift` | The pose track sidecar format, take naming, and listing what is in Documents |
+| `PoseTrack.swift` / `DepthTrack.swift` / `CaptureStore.swift` | The pose track and depth sidecar formats, take naming, and listing what is in Documents |
 | `CaptureUploader.swift` / `CapturesView.swift` | Sequential HTTP upload of captures to MikanXR, and the Captures sheet that drives it |
 | `CaptureSounds.swift` | Shutter and record start/stop system sounds |
 | `SettingsView.swift` / `AppSettings.swift` | Configuration UI + persistence |
@@ -274,7 +281,7 @@ The iPhone **pushes** UDP to Mikan on a single RTP video stream; pose rides insi
 
 ## Testing
 
-Unit tests live in the `MikanARStreamerTests` target (H.264 encode, RTP packetization including pose-in-extension framing, the pose track sidecar, movie recording, take naming). They run on the Simulator — no device required.
+Unit tests live in the `MikanARStreamerTests` target (H.264 encode, RTP packetization including pose-in-extension framing, the pose track and depth sidecars, movie recording, take naming). They run on the Simulator — no device required.
 
 ```bash
 xcodebuild test \

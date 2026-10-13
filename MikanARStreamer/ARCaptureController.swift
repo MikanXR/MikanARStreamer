@@ -28,6 +28,9 @@ struct CapturedFrame: @unchecked Sendable {
     let intrinsics: simd_float3x3
     /// Resolution of the color capture.
     let imageResolution: CGSize
+    /// The frame's LiDAR depth, copied out of ARKit's buffers, when the
+    /// session was asked for scene depth and the sensor delivered one.
+    var depth: DepthFrame? = nil
 }
 
 /// Coarse camera-authorization outcome relevant to starting capture.
@@ -98,6 +101,28 @@ final class ARCaptureController: NSObject, ARSessionDelegate, @unchecked Sendabl
         }
     }
 
+    /// Ask the session for LiDAR scene depth and copy it into each emitted
+    /// frame. Takes effect on the next `start()`, which re-runs the
+    /// configuration. Raw `.sceneDepth` rather than the smoothed variant,
+    /// because smoothing blends across time and lags a moving camera, and a
+    /// fused mesh wants each frame to describe its own instant. Autofocus is
+    /// held off while this is on so the recorded intrinsics stay stable
+    /// across the take.
+    var sceneDepthEnabled: Bool {
+        get { stateLock.withLock { _sceneDepthEnabled } }
+        set { stateLock.withLock { _sceneDepthEnabled = newValue } }
+    }
+
+    /// Whether frames will actually carry depth: enabled, and the device has
+    /// the sensor.
+    var isSceneDepthActive: Bool {
+        sceneDepthEnabled && Self.supportsSceneDepth
+    }
+
+    static var supportsSceneDepth: Bool {
+        ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth)
+    }
+
     /// Current camera tracking state (for downstream diagnostics).
     var trackingState: ARCamera.TrackingState {
         _session.currentFrame?.camera.trackingState ?? .notAvailable
@@ -121,6 +146,7 @@ final class ARCaptureController: NSObject, ARSessionDelegate, @unchecked Sendabl
     private let _session = ARSession()
     private var _targetFPS: Double = 30
     private var emitInterval: Double = 1.0 / 30
+    private var _sceneDepthEnabled = false
     // OSAllocatedUnfairLock rather than a bare os_unfair_lock stored property:
     // os_unfair_lock_lock(&property) relies on inout-to-pointer conversion, which
     // is not guaranteed to yield the property's own address, so the lock taken can
@@ -160,7 +186,7 @@ final class ARCaptureController: NSObject, ARSessionDelegate, @unchecked Sendabl
         let now = CACurrentMediaTime()
         let elapsed = now - lastEmitTime
 
-        let interval = stateLock.withLock { emitInterval }
+        let (interval, wantsDepth) = stateLock.withLock { (emitInterval, _sceneDepthEnabled) }
 
         // ARKit delivers on the capture format's own cadence, and selectVideoFormat
         // already pins the slowest format that meets the target - so the delivery
@@ -183,6 +209,14 @@ final class ARCaptureController: NSObject, ARSessionDelegate, @unchecked Sendabl
         // --- Timestamp in microseconds ---
         let timestampUs = UInt64(frame.timestamp * 1_000_000)
 
+        // Copied here, on ARKit's thread, so the ARFrame and its depth buffers
+        // are released as soon as this callback returns. Only the colour
+        // buffer travels on as a reference.
+        var depth: DepthFrame?
+        if wantsDepth, let sceneDepth = frame.sceneDepth, let confidenceMap = sceneDepth.confidenceMap {
+            depth = DepthFrame(depthMap: sceneDepth.depthMap, confidenceMap: confidenceMap)
+        }
+
         // Raw ARKit world pose, deliberately unmodified. MikanXR solves the
         // offset into its own stage space at its end (Align Camera), so this app
         // never needs to know that space exists.
@@ -192,7 +226,8 @@ final class ARCaptureController: NSObject, ARSessionDelegate, @unchecked Sendabl
             colorPixelBuffer: frame.capturedImage,
             transform: frame.camera.transform,
             intrinsics: frame.camera.intrinsics,
-            imageResolution: frame.camera.imageResolution
+            imageResolution: frame.camera.imageResolution,
+            depth: depth
         )
 
         onFrameCaptured(captured)
@@ -202,7 +237,12 @@ final class ARCaptureController: NSObject, ARSessionDelegate, @unchecked Sendabl
 
     private func configuration() -> ARWorldTrackingConfiguration {
         let config = ARWorldTrackingConfiguration()
-        let targetFPS = stateLock.withLock { _targetFPS }
+        let (targetFPS, wantsDepth) = stateLock.withLock { (_targetFPS, _sceneDepthEnabled) }
+
+        if wantsDepth, Self.supportsSceneDepth {
+            config.frameSemantics = [.sceneDepth]
+            config.isAutoFocusEnabled = false
+        }
 
         // ARKit runs the camera at the capture format's frame rate, regardless of our
         // emission throttle. The default format is typically 60 fps, so at a 30 fps
@@ -215,7 +255,8 @@ final class ARCaptureController: NSObject, ARSessionDelegate, @unchecked Sendabl
             DebugLog.info(
                 "ARCaptureController",
                 "Video format: \(Int(videoFormat.imageResolution.width))x\(Int(videoFormat.imageResolution.height)) "
-                    + "@ \(videoFormat.framesPerSecond)fps (emit target \(String(format: "%.0f", targetFPS))fps)")
+                    + "@ \(videoFormat.framesPerSecond)fps (emit target \(String(format: "%.0f", targetFPS))fps)"
+                    + (config.frameSemantics.contains(.sceneDepth) ? ", scene depth on" : ""))
         }
         return config
     }

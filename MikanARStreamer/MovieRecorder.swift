@@ -12,6 +12,9 @@ struct MovieRecordingResult: Sendable {
     let framesDropped: Int
     /// Span between the first and last written frame's presentation time.
     let duration: TimeInterval
+    /// The depth sidecars, when depth was asked for and the sensor delivered
+    /// at least one frame. Nil otherwise, and nothing is on disk.
+    let depthTrack: DepthTrackSummary?
 }
 
 enum MovieRecorderError: Error, LocalizedError {
@@ -57,11 +60,20 @@ final class MovieRecorder: @unchecked Sendable {
 
     /// Create the writer and open the file. Runs synchronously on the queue so
     /// a writer that cannot be created is reported to the caller as a throw
-    /// rather than as a later dropped-frame count.
-    func start(url: URL, width: Int, height: Int, fps: Int, bitrate: Int, sessionId: String) throws {
+    /// rather than as a later dropped-frame count. With `recordDepth` the
+    /// frames' depth goes to the two binary sidecars beside the movie.
+    func start(url: URL, width: Int, height: Int, fps: Int, bitrate: Int, sessionId: String,
+               recordDepth: Bool = false) throws {
         try queue.sync {
-            try doStart(url: url, width: width, height: height, fps: fps, bitrate: bitrate, sessionId: sessionId)
+            try doStart(url: url, width: width, height: height, fps: fps, bitrate: bitrate, sessionId: sessionId,
+                        recordDepth: recordDepth)
         }
+    }
+
+    /// Depth records that carried a real frame so far. Readable from any
+    /// thread, for the stats line.
+    var depthFramesWritten: Int {
+        depthFramesWrittenCount.withLock { $0 }
     }
 
     /// Append a captured frame. Call from ARKit's capture thread; returns immediately.
@@ -83,11 +95,14 @@ final class MovieRecorder: @unchecked Sendable {
 
     private let queue: DispatchQueue
     private let recordingFlag = OSAllocatedUnfairLock(initialState: false)
+    private let depthFramesWrittenCount = OSAllocatedUnfairLock(initialState: 0)
 
     private var writer: AVAssetWriter?
     private var input: AVAssetWriterInput?
     private var adaptor: AVAssetWriterInputPixelBufferAdaptor?
     private var poseTrack: PoseTrackWriter?
+    private var depthTrack: DepthTrackWriter?
+    private var depthSizeMismatchLogged = false
     private var outputURL: URL?
     private var sessionStarted = false
     private var firstPresentationTime = CMTime.invalid
@@ -97,7 +112,8 @@ final class MovieRecorder: @unchecked Sendable {
 
     // MARK: - Queue-confined implementation
 
-    private func doStart(url: URL, width: Int, height: Int, fps: Int, bitrate: Int, sessionId: String) throws {
+    private func doStart(url: URL, width: Int, height: Int, fps: Int, bitrate: Int, sessionId: String,
+                         recordDepth: Bool) throws {
         guard writer == nil else { throw MovieRecorderError.alreadyRecording }
 
         // AVAssetWriter refuses to overwrite, so a retried take name must not
@@ -149,6 +165,14 @@ final class MovieRecorder: @unchecked Sendable {
         self.input = input
         self.adaptor = adaptor
         self.poseTrack = PoseTrackWriter(sessionId: sessionId, imageWidth: width, imageHeight: height)
+        // The sidecar files are created by the first depth frame, not here, so
+        // a take whose sensor never delivers leaves nothing beside the movie.
+        self.depthTrack = recordDepth
+            ? DepthTrackWriter(
+                depthURL: DepthTrack.depthSidecarURL(for: url),
+                confidenceURL: DepthTrack.confidenceSidecarURL(for: url))
+            : nil
+        self.depthSizeMismatchLogged = false
         self.outputURL = url
         sessionStarted = false
         firstPresentationTime = .invalid
@@ -157,7 +181,10 @@ final class MovieRecorder: @unchecked Sendable {
         framesDropped = 0
         recordingFlag.withLock { $0 = true }
 
-        DebugLog.info("MovieRecorder", "Recording \(width)x\(height) @ \(bitrate)bps to \(url.lastPathComponent)")
+        DebugLog.info(
+            "MovieRecorder",
+            "Recording \(width)x\(height) @ \(bitrate)bps to \(url.lastPathComponent)"
+                + (recordDepth ? " with depth" : ""))
     }
 
     private func doAppend(_ frame: CapturedFrame) {
@@ -187,6 +214,35 @@ final class MovieRecorder: @unchecked Sendable {
         poseTrack.append(frame)
         framesWritten += 1
         lastPresentationTime = presentationTime
+
+        // Appended on the same path as the pose record, after the movie frame
+        // is known to be in the file, so the three stay in lockstep.
+        appendDepth(frame.depth)
+    }
+
+    private func appendDepth(_ depth: DepthFrame?) {
+        guard let depthTrack else { return }
+        do {
+            try depthTrack.append(depth)
+            if depth != nil {
+                depthFramesWrittenCount.withLock { $0 += 1 }
+            }
+        } catch DepthTrackWriterError.sizeMismatch(let expected, let actual) {
+            // The record was written as zeros; the index is still right.
+            if !depthSizeMismatchLogged {
+                depthSizeMismatchLogged = true
+                DebugLog.warning(
+                    "MovieRecorder",
+                    "Depth frame \(actual.0)x\(actual.1) does not match the track's \(expected.0)x\(expected.1); "
+                        + "recording it as missing")
+            }
+        } catch {
+            // A write failure here means the disk is gone or full; the movie
+            // writer will fail the same way and report it at finish.
+            DebugLog.error("MovieRecorder", "Depth track write failed: \(error.localizedDescription)")
+            depthTrack.cancel()
+            self.depthTrack = nil
+        }
     }
 
     private func doFinish(completion: @escaping @Sendable (Result<MovieRecordingResult, Error>) -> Void) {
@@ -199,6 +255,7 @@ final class MovieRecorder: @unchecked Sendable {
             // finishWriting on a session that never started is an error in its
             // own right, and an empty movie is of no use, so discard the file.
             writer.cancelWriting()
+            depthTrack?.cancel()
             let url = outputURL
             resetState()
             if let url { try? FileManager.default.removeItem(at: url) }
@@ -229,11 +286,27 @@ final class MovieRecorder: @unchecked Sendable {
         let written = framesWritten
         let dropped = framesDropped
         let duration = CMTimeGetSeconds(CMTimeSubtract(lastPresentationTime, firstPresentationTime))
+        let depthTrack = self.depthTrack
         resetState()
 
         guard status == .completed else {
+            depthTrack?.cancel()
             completion(.failure(writerError ?? MovieRecorderError.writerFailed("status \(status.rawValue)")))
             return
+        }
+
+        // The depth files close first, so the pose track's header describes
+        // records that are already on disk.
+        var depthSummary: DepthTrackSummary?
+        do {
+            depthSummary = try depthTrack?.finish()
+        } catch {
+            depthTrack?.cancel()
+            completion(.failure(error))
+            return
+        }
+        if let depthSummary {
+            poseTrack.setDepthRecordSize(width: depthSummary.width, height: depthSummary.height)
         }
 
         let poseTrackURL = PoseTrack.sidecarURL(for: outputURL)
@@ -247,14 +320,16 @@ final class MovieRecorder: @unchecked Sendable {
         DebugLog.info(
             "MovieRecorder",
             "Finished \(outputURL.lastPathComponent): \(written) frames written, \(dropped) dropped, "
-                + "\(String(format: "%.2f", duration))s")
+                + "\(String(format: "%.2f", duration))s"
+                + (depthSummary.map { ", \($0.framesWritten) depth frames (\($0.framesMissing) missing)" } ?? ""))
 
         completion(.success(MovieRecordingResult(
             movieURL: outputURL,
             poseTrackURL: poseTrackURL,
             framesWritten: written,
             framesDropped: dropped,
-            duration: duration
+            duration: duration,
+            depthTrack: depthSummary
         )))
     }
 
@@ -264,6 +339,9 @@ final class MovieRecorder: @unchecked Sendable {
         input = nil
         adaptor = nil
         poseTrack = nil
+        depthTrack = nil
+        depthSizeMismatchLogged = false
+        depthFramesWrittenCount.withLock { $0 = 0 }
         outputURL = nil
         sessionStarted = false
         firstPresentationTime = .invalid

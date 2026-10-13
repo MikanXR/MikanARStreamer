@@ -346,7 +346,10 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
             case "":
                 return Self.runOnMain(timeout: 2) { finish in
                     if case .recording = self.recordingState {
-                        finish(["recording \(self.recordingTakeName ?? "")"])
+                        finish([
+                            "recording \(self.recordingTakeName ?? "")",
+                            "depth \(self.captureController.isSceneDepthActive ? "on" : "off")"
+                        ])
                     } else {
                         finish(["recording none"])
                     }
@@ -357,7 +360,10 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
                 return Self.runOnMain(timeout: 5) { finish in
                     let settings = Self.storedRecordingSettings()
                     if self.startRecording(bitrate: settings.bitrate, fps: settings.fps, marker: marker) {
-                        finish(["recording \(self.recordingTakeName ?? "")"])
+                        finish([
+                            "recording \(self.recordingTakeName ?? "")",
+                            "depth \(self.captureController.isSceneDepthActive ? "on" : "off")"
+                        ])
                     } else {
                         finish(["error could not start recording"])
                     }
@@ -367,13 +373,23 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
                     self.stopRecording { result in
                         switch result {
                         case .success(let recording):
-                            finish([
+                            var lines = [
                                 "path \(CaptureStore.relativePath(recording.movieURL))",
                                 "poseTrack \(CaptureStore.relativePath(recording.poseTrackURL))",
                                 "framesWritten \(recording.framesWritten)",
                                 "framesDropped \(recording.framesDropped)",
                                 "durationSeconds \(String(format: "%.3f", recording.duration))"
-                            ])
+                            ]
+                            if let depth = recording.depthTrack {
+                                lines += [
+                                    "depthTrack \(CaptureStore.relativePath(depth.depthURL))",
+                                    "confidenceTrack \(CaptureStore.relativePath(depth.confidenceURL))",
+                                    "depthSize \(depth.width)x\(depth.height)",
+                                    "depthFramesWritten \(depth.framesWritten)",
+                                    "depthFramesMissing \(depth.framesMissing)"
+                                ]
+                            }
+                            finish(lines)
                         case .failure(let error):
                             finish(["error \(error.localizedDescription)"])
                         }
@@ -499,10 +515,16 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         if _running {
             stop()
         }
-        startCapture()
-        if fps != currentTargetFPS {
-            updatePreviewFPS(fps)
-        }
+
+        // One configuration run covers the frame rate and the depth semantics:
+        // ARKit pins both when the session runs, so a change to either means
+        // re-running it. Depth is asked for during a take only. The LiDAR
+        // costs power, and streaming has no use for it.
+        currentTargetFPS = fps
+        captureController.targetFPS = Double(fps)
+        captureController.sceneDepthEnabled = !marker
+        _capturing = true
+        captureController.start()
 
         let takeName = marker ? markerTakeName() : CaptureStore.makeTakeName()
         let url = CaptureStore.mediaURL(name: takeName, ext: "mp4")
@@ -514,9 +536,12 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
                 height: Int(resolution.height),
                 fps: fps,
                 bitrate: bitrate,
-                sessionId: captureController.sessionId
+                sessionId: captureController.sessionId,
+                recordDepth: captureController.isSceneDepthActive
             )
         } catch {
+            captureController.sceneDepthEnabled = false
+            captureController.start()
             print("[StreamingSession] Could not start recording: \(error.localizedDescription)")
             return false
         }
@@ -552,6 +577,15 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
                 guard let self else { return }
                 self.recordingState = .idle
                 self.recordingTakeName = nil
+                // Hand the LiDAR back now that the take is on disk. The
+                // re-run keeps the tracking map, so the next take's poses
+                // share this one's world origin.
+                if self.captureController.sceneDepthEnabled {
+                    self.captureController.sceneDepthEnabled = false
+                    if self._capturing {
+                        self.captureController.start()
+                    }
+                }
                 if case .success(let recording) = result {
                     self.lastCaptureName = recording.movieURL.lastPathComponent
                     if !isMarker, let takeName {
@@ -633,6 +667,7 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
             "framesCaptured \(framesCaptured)",
             "framesEncoded \(framesEncoded)",
             "framesDropped \(framesDropped)",
+            "depthFramesWritten \(movieRecorder.depthFramesWritten)",
             "packetsSent \(streamer.packetsSent)",
             "bytesSent \(streamer.bytesSent)",
             "sendErrors \(streamer.sendErrors)",
