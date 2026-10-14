@@ -19,7 +19,7 @@ struct MikanARStreamerApp: App {
                     for: UIApplication.willResignActiveNotification)) { _ in
                     // ARKit sessions don't run backgrounded. Stopping capture also
                     // stops streaming (see stopCapture), so this covers both; the
-                    // video view restarts the preview when it reappears.
+                    // video view restarts the preview when the scene is active again.
                     appState.streamingSession.stopCapture()
                 }
                 .onReceive(appState.streamingSession.$connectionStatus) { _ in

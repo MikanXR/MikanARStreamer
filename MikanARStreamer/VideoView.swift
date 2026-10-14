@@ -31,6 +31,7 @@ struct VideoView: View {
     @State private var hasAutostarted = false
 
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.scenePhase) private var scenePhase
 
     private var isLandscape: Bool { verticalSizeClass == .compact }
 
@@ -126,6 +127,17 @@ struct VideoView: View {
             guard autostartRequested, !hasAutostarted, !isActive else { return }
             hasAutostarted = true
             toggleConnection()
+        }
+        .onChange(of: scenePhase) { newPhase in
+            // The app stops capture when it resigns active (ARKit cannot run
+            // backgrounded), and the task above runs only once per launch, so
+            // without this the preview stays frozen on its last frame after a
+            // trip out of the app. Only resumes an already-granted camera: the
+            // permission prompt itself makes the app inactive, and its answer
+            // is handled by startPreview's own completion.
+            guard newPhase == .active,
+                  ARCaptureController.cameraAuthorization() == .authorized else { return }
+            session.startCapture()
         }
         .onChange(of: host) { newValue in
             // Follow the editor when it moves, rather than staying pointed at
