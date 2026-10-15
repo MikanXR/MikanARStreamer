@@ -107,6 +107,7 @@ Set these on the app's **Settings** screen; they persist across launches and can
 | Target FPS | `settings.fps` | `30` | 15 / 30 / 60, also the recording rate |
 | Capture mode | `settings.captureMode` | `stream` | `photo` / `video` / `stream` |
 | MikanXR HTTP port | `settings.uploadPort` | `8090` | Port of MikanXR's HTTP server, used by the Captures panel |
+| Find MikanXR automatically | `settings.autoDiscover` | on | Finds the editor through Bonjour (`_mikanxr._tcp`) at launch and on return to the foreground, and fills the host, base port and HTTP port. The manual fields are disabled while on |
 
 ### Build-time configuration
 
@@ -181,7 +182,7 @@ A track camera on a LiDAR device also carries `movie.depth.bin` and `movie.conf.
 ### Streaming from the app
 
 1. Launch the app.
-2. Open **Settings** → enter the Mikan host IP and base port.
+2. The app finds MikanXR on its own when the editor's "Allow connections from other machines" is on. Open **Settings** to see the result. To enter the Mikan host IP and base port by hand, turn off **Find MikanXR automatically**.
 3. Choose bitrate / FPS as needed.
 4. In Stream mode, tap **Connect**. The status indicator transitions **grey → yellow → green** (disconnected → connecting → streaming); the telemetry panel appears while active.
 5. Tap **Disconnect** to stop.

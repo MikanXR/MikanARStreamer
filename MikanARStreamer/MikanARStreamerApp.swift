@@ -5,6 +5,7 @@ import UIKit
 @main
 struct MikanARStreamerApp: App {
     @StateObject private var appState = AppState.shared
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
@@ -21,6 +22,10 @@ struct MikanARStreamerApp: App {
                     // stops streaming (see stopCapture), so this covers both; the
                     // video view restarts the preview when the scene is active again.
                     appState.streamingSession.stopCapture()
+                }
+                .onAppear { appState.discoverIfNeeded() }
+                .onChange(of: scenePhase) { newPhase in
+                    if newPhase == .active { appState.discoverIfNeeded() }
                 }
                 .onReceive(appState.streamingSession.$connectionStatus) { _ in
                     updateIdleTimer()

@@ -23,7 +23,11 @@
 	<key>NSMotionUsageDescription</key>
 	<string>Mikan AR Streamer uses device motion data to track camera pose for AR streaming.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>MikanARStreamer streams video to and uploads captures to MikanXR on your local network.</string>
+	<string>MikanARStreamer streams video to and uploads captures to MikanXR on your local network, and finds MikanXR on it.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_mikanxr._tcp</string>
+	</array>
 	<!-- The editor's asset endpoint is plain HTTP on the same LAN as the
 	     video stream, which App Transport Security blocks by default. -->
 	<key>NSAppTransportSecurity</key>

@@ -80,6 +80,8 @@ enum SettingsKey {
     /// Separate from `basePort`: that one is the UDP video stream, this one
     /// is a TCP service the editor already runs for its own asset endpoint.
     static let uploadPort = "settings.uploadPort"
+    /// Whether the app finds MikanXR through Bonjour instead of using the typed address.
+    static let autoDiscover = "settings.autoDiscover"
 }
 
 // MARK: - Defaults
@@ -98,6 +100,7 @@ enum SettingsDefault {
     static let captureMode = CaptureMode.stream
     /// Matches MikanXR's HTTP server default port.
     static let uploadPort = 8090
+    static let autoDiscover = true
 }
 
 // MARK: - Settings snapshot → StreamingConfig

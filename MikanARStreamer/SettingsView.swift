@@ -12,6 +12,7 @@ import UIKit
 ///   active** — changing them requires disconnecting first.
 struct SettingsView: View {
     @ObservedObject var session: StreamingSession
+    @EnvironmentObject private var appState: AppState
 
     /// Invoked when the user dismisses with Done, which is also what marks the
     /// app as configured so the sheet is not offered again on launch.
@@ -22,6 +23,7 @@ struct SettingsView: View {
     @AppStorage(SettingsKey.host) private var host: String = SettingsDefault.host
     @AppStorage(SettingsKey.basePort) private var basePort: Int = SettingsDefault.basePort
     @AppStorage(SettingsKey.uploadPort) private var uploadPort: Int = SettingsDefault.uploadPort
+    @AppStorage(SettingsKey.autoDiscover) private var autoDiscover: Bool = SettingsDefault.autoDiscover
     @AppStorage(SettingsKey.bitrate) private var bitrate: BitratePreset = SettingsDefault.bitrate
     @AppStorage(SettingsKey.fps) private var fps: TargetFPS = SettingsDefault.fps
     @AppStorage(SettingsKey.showFeaturePoints) private var showFeaturePoints: Bool =
@@ -71,11 +73,20 @@ struct SettingsView: View {
 
     private var connectionSection: some View {
         Section("Mikan Destination") {
+            Toggle("Find MikanXR automatically", isOn: $autoDiscover)
+                .onChange(of: autoDiscover) { enabled in
+                    if enabled { appState.discoverIfNeeded() } else { appState.discovery.stop() }
+                }
+            if autoDiscover {
+                DiscoveryStatusLine(discovery: appState.discovery)
+            }
+
             HStack {
                 TextField("Host (IP or hostname)", text: $host)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled(true)
                     .keyboardType(.URL)
+                    .disabled(autoDiscover)
                 if !hostIsValid {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
@@ -90,6 +101,7 @@ struct SettingsView: View {
                     Text("\(basePort)").foregroundStyle(.secondary)
                 }
             }
+            .disabled(autoDiscover)
 
             Stepper(value: $uploadPort, in: 1...65535) {
                 HStack {
@@ -98,6 +110,7 @@ struct SettingsView: View {
                     Text("\(uploadPort)").foregroundStyle(.secondary)
                 }
             }
+            .disabled(autoDiscover)
         }
         .disabled(isActive)
     }
@@ -132,6 +145,31 @@ struct SettingsView: View {
     }
 }
 
+/// One line of discovery progress under the auto-discover toggle.
+private struct DiscoveryStatusLine: View {
+    @ObservedObject var discovery: MikanDiscovery
+
+    var body: some View {
+        switch discovery.status {
+        case .idle:
+            EmptyView()
+        case .searching:
+            Text("Searching for MikanXR...")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        case .found(let name, let host, _, _):
+            Text("Found \(name) at \(host)")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        case .failed(let message):
+            Text(message)
+                .font(.footnote)
+                .foregroundStyle(.orange)
+        }
+    }
+}
+
 #Preview {
     SettingsView(session: StreamingSession(), onDone: {})
+        .environmentObject(AppState.shared)
 }
