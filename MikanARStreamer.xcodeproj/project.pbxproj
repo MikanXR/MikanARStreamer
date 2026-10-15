@@ -63,6 +63,12 @@
 		A1000155 /* DepthTrack.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000045 /* DepthTrack.swift */; };
 		A1000156 /* DepthTrack.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000045 /* DepthTrack.swift */; };
 		A1000157 /* DepthTrackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000046 /* DepthTrackTests.swift */; };
+		A1000158 /* CaptureArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000047 /* CaptureArchive.swift */; };
+		A1000159 /* CaptureArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000047 /* CaptureArchive.swift */; };
+		A100015E /* LegacyCapturePacker.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100004A /* LegacyCapturePacker.swift */; };
+		A100015F /* LegacyCapturePacker.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100004A /* LegacyCapturePacker.swift */; };
+		A1000162 /* CaptureArchiveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100004C /* CaptureArchiveTests.swift */; };
+		A1000165 /* LegacyCapturePackerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100004F /* LegacyCapturePackerTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -113,6 +119,10 @@
 		A1000044 /* AudioToolbox.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AudioToolbox.framework; path = Systems/Library/Frameworks/AudioToolbox.framework; sourceTree = DEVELOPER_DIR; };
 		A1000045 /* DepthTrack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DepthTrack.swift; sourceTree = "<group>"; };
 		A1000046 /* DepthTrackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DepthTrackTests.swift; sourceTree = "<group>"; };
+		A1000047 /* CaptureArchive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureArchive.swift; sourceTree = "<group>"; };
+		A100004A /* LegacyCapturePacker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LegacyCapturePacker.swift; sourceTree = "<group>"; };
+		A100004C /* CaptureArchiveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureArchiveTests.swift; sourceTree = "<group>"; };
+		A100004F /* LegacyCapturePackerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LegacyCapturePackerTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -172,6 +182,8 @@
 				A1000041 /* CapturesView.swift */,
 				A1000042 /* CaptureSounds.swift */,
 				A1000045 /* DepthTrack.swift */,
+				A1000047 /* CaptureArchive.swift */,
+				A100004A /* LegacyCapturePacker.swift */,
 				A1000003 /* AppState.swift */,
 				A100001B /* AppSettings.swift */,
 				A100001C /* SettingsView.swift */,
@@ -224,6 +236,8 @@
 				A100003F /* MovieRecorderTests.swift */,
 				A1000043 /* CaptureUploaderTests.swift */,
 				A1000046 /* DepthTrackTests.swift */,
+				A100004C /* CaptureArchiveTests.swift */,
+				A100004F /* LegacyCapturePackerTests.swift */,
 			);
 			path = MikanARStreamerTests;
 			sourceTree = "<group>";
@@ -329,6 +343,8 @@
 				A1000151 /* CapturesView.swift in Sources */,
 				A1000152 /* CaptureSounds.swift in Sources */,
 				A1000155 /* DepthTrack.swift in Sources */,
+				A1000158 /* CaptureArchive.swift in Sources */,
+				A100015E /* LegacyCapturePacker.swift in Sources */,
 				A1000103 /* AppState.swift in Sources */,
 				A1000105 /* ARCaptureController.swift in Sources */,
 				A1000123 /* H264Encoder.swift in Sources */,
@@ -367,6 +383,10 @@
 				A100014E /* MovieRecorderTests.swift in Sources */,
 				A1000153 /* CaptureUploaderTests.swift in Sources */,
 				A1000157 /* DepthTrackTests.swift in Sources */,
+				A1000159 /* CaptureArchive.swift in Sources */,
+				A100015F /* LegacyCapturePacker.swift in Sources */,
+				A1000162 /* CaptureArchiveTests.swift in Sources */,
+				A1000165 /* LegacyCapturePackerTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
