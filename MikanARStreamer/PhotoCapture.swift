@@ -3,6 +3,7 @@ import CoreImage
 import CoreVideo
 import Foundation
 import ImageIO
+import simd
 
 /// What a photo capture produced.
 struct PhotoCaptureResult: Sendable {
@@ -11,6 +12,9 @@ struct PhotoCaptureResult: Sendable {
     let width: Int
     let height: Int
     let bytes: Int
+    /// The camera's pose in ARKit world space when the frame was taken, which
+    /// a flow's motion detector measures the later frames against.
+    let transform: simd_float4x4
 }
 
 enum PhotoCaptureError: Error, LocalizedError {
@@ -64,7 +68,8 @@ enum PhotoCapture {
             poseTrackURL: poseTrackURL,
             width: width,
             height: height,
-            bytes: data.count
+            bytes: data.count,
+            transform: frame.transform
         )
     }
 }

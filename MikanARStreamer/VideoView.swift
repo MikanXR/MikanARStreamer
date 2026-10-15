@@ -8,6 +8,8 @@ import UIKit
 /// appears and streaming is only attached and detached on top of it.
 struct VideoView: View {
     @ObservedObject var session: StreamingSession
+    @ObservedObject var flow: CaptureFlowSession
+    @ObservedObject var poller: AlignmentStatusPoller
 
     @AppStorage(SettingsKey.host) private var host: String = SettingsDefault.host
     @AppStorage(SettingsKey.basePort) private var basePort: Int = SettingsDefault.basePort
@@ -23,9 +25,6 @@ struct VideoView: View {
     @State private var showSettings = false
     @State private var showCaptures = false
     @State private var showPermissionAlert = false
-    /// Whether the next capture is the marker reference for the last take.
-    /// Disarms itself after one capture, since a reference is taken once.
-    @State private var markerArmed = false
     /// Guards autostart so it runs at most once per launch, since a view's task
     /// can re-run when the view is recreated.
     @State private var hasAutostarted = false
@@ -54,15 +53,10 @@ struct VideoView: View {
         }
     }
 
-    private var isRecording: Bool {
-        if case .recording = session.recordingState { return true }
-        return false
-    }
-
-    /// Whether the capture frames have a live consumer, which is what the
-    /// primary control reflects and what locks the mode picker.
+    /// Whether the capture frames have a live consumer, streaming or a flow,
+    /// which is what locks the mode picker.
     private var isActive: Bool {
-        isStreaming || isRecording
+        isStreaming || flow.state.isActive
     }
 
     /// Whether this launch asked to start streaming without a tap, set by
@@ -108,7 +102,7 @@ struct VideoView: View {
             .background(Color.black)
             .ignoresSafeArea()
 
-            statusBarOverlay
+            controlsOverlay
 
             if isStreaming && showStatistics {
                 telemetryOverlay
@@ -138,6 +132,14 @@ struct VideoView: View {
             guard newPhase == .active,
                   ARCaptureController.cameraAuthorization() == .authorized else { return }
             session.startCapture()
+        }
+        .onChange(of: session.connectionStatus) { status in
+            // The alignment prompt lives and dies with the stream, whichever
+            // way the stream ends: a tap, a failure, or the app backgrounding
+            switch status {
+            case .connecting, .ready: break
+            case .stopped, .failed: poller.stop()
+            }
         }
         .onChange(of: host) { newValue in
             // Follow the editor when it moves, rather than staying pointed at
@@ -176,34 +178,59 @@ struct VideoView: View {
 
     // MARK: - Overlays
 
-    private var statusBarOverlay: some View {
+    /// The status bar along the long edge, with the mode's prompt beside it:
+    /// under the bar in portrait, in the top-left corner in landscape where
+    /// the bar is a rail down the right.
+    private var controlsOverlay: some View {
         let bar = StatusBarView(
             mode: captureMode,
             modeLocked: isActive || session.recordingState == .finishing,
             status: session.connectionStatus,
             recordingState: session.recordingState,
+            flowState: flow.state,
             lastCaptureName: session.lastCaptureName,
-            isActive: isActive,
-            isMarkerArmed: markerArmed,
+            isStreaming: isStreaming,
             onSettings: { showSettings = true },
             onCaptures: { showCaptures = true },
             onSelectMode: { captureMode = $0 },
-            onToggleMarker: { markerArmed.toggle() },
             onPrimaryAction: primaryAction
         )
 
-        return VStack {
+        return Group {
             if isLandscape {
-                HStack {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading) {
+                        prompt
+                        Spacer()
+                    }
                     Spacer()
                     bar
                 }
             } else {
-                bar
-                Spacer()
+                VStack {
+                    bar
+                    prompt
+                    Spacer()
+                }
             }
         }
         .padding(12)
+    }
+
+    @ViewBuilder
+    private var prompt: some View {
+        if captureMode == .stream {
+            if poller.showsPrompt {
+                AlignmentPromptView(state: poller.state, onDismiss: { poller.dismissed = true })
+            }
+        } else if flow.state.isActive || flow.state.notice != nil {
+            CaptureFlowPromptView(
+                state: flow.state,
+                onAction: { flow.advance() },
+                onCancel: { flow.cancel() },
+                onDismissNotice: { flow.clearNotice() }
+            )
+        }
     }
 
     private var telemetryOverlay: some View {
@@ -265,32 +292,19 @@ struct VideoView: View {
 
     // MARK: - Actions
 
-    /// The mode's one action: connect or disconnect, record or stop, or take
-    /// a photo. The marker arm is consumed by whichever capture it fires on.
+    /// The mode's one action: connect or disconnect in stream mode, otherwise
+    /// start the mode's flow and then walk its steps.
     private func primaryAction() {
-        switch captureMode {
-        case .stream:
+        guard let kind = captureMode.archiveKind else {
             toggleConnection()
+            return
+        }
 
-        case .video:
-            if isRecording {
-                session.stopRecording()
-                return
-            }
+        if flow.state.isActive {
+            flow.advance()
+        } else {
             session.startCapture()
-            let marker = markerArmed
-            markerArmed = false
-            session.startRecording(
-                bitrate: bitrate.bitsPerSecond(forFPS: fps.rawValue),
-                fps: fps.rawValue,
-                marker: marker
-            )
-
-        case .photo:
-            session.startCapture()
-            let marker = markerArmed
-            markerArmed = false
-            session.capturePhoto(marker: marker) { _ in }
+            flow.start(kind: kind, bitrate: bitrate.bitsPerSecond(forFPS: fps.rawValue), fps: fps.rawValue)
         }
     }
 
@@ -311,6 +325,7 @@ struct VideoView: View {
 
         let settings = AppSettings(host: host, basePort: basePort, bitrate: bitrate, fps: fps)
         session.start(config: settings.streamingConfig)
+        poller.start(host: host, port: uploadPort, basePort: basePort)
     }
 
     private func openAppSettings() {

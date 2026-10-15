@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Session controls overlaid on the live video: settings, the capture mode,
-/// the marker toggle, status, and the mode's primary action.
+/// status, and the mode's primary action.
 ///
 /// There is deliberately no origin control here. The tracking origin is a
 /// MikanXR stage-space concern, solved in the editor by its Align Camera flow,
@@ -14,18 +14,17 @@ import SwiftUI
 /// which is what an iPhone reports on its side.
 struct StatusBarView: View {
     let mode: CaptureMode
-    /// Streaming and recording both lock the mode, since switching mid-run
+    /// Streaming and a capture flow both lock the mode, since switching mid-run
     /// would re-point the frame consumer under a live session.
     let modeLocked: Bool
     let status: SessionConnectionStatus
     let recordingState: RecordingState
+    let flowState: CaptureFlowState
     let lastCaptureName: String?
-    let isActive: Bool
-    let isMarkerArmed: Bool
+    let isStreaming: Bool
     let onSettings: () -> Void
     let onCaptures: () -> Void
     let onSelectMode: (CaptureMode) -> Void
-    let onToggleMarker: () -> Void
     let onPrimaryAction: () -> Void
 
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -58,17 +57,15 @@ struct StatusBarView: View {
         }
         .accessibilityLabel("Settings")
 
-        // Disabled while a recording runs rather than hidden: the frames are
-        // still being written, so the file the sheet would list is incomplete.
+        // Disabled while a flow runs rather than hidden: its archive does not
+        // exist yet, so the sheet would list nothing new
         Button(action: onCaptures) {
             Image(systemName: "photo.stack")
         }
         .accessibilityLabel("Captures")
-        .disabled(recordingState != .idle)
+        .disabled(flowState.isActive)
 
         modePicker
-
-        markerToggle
 
         statusIndicator
 
@@ -77,9 +74,8 @@ struct StatusBarView: View {
 
     // MARK: - Mode
 
-    /// Three icon buttons along the bar's own axis rather than a segmented
-    /// picker, which only lays out horizontally and would not fit the
-    /// landscape rail.
+    /// Icon buttons along the bar's own axis rather than a segmented picker,
+    /// which only lays out horizontally and would not fit the landscape rail.
     private var modePicker: some View {
         Group {
             if isLandscape {
@@ -102,22 +98,6 @@ struct StatusBarView: View {
             }
             .accessibilityLabel(candidate.label)
             .accessibilityAddTraits(candidate == mode ? .isSelected : [])
-        }
-    }
-
-    // MARK: - Marker
-
-    /// Arms the next capture as the marker reference for the last take. Only
-    /// the recording modes produce files, so streaming has nothing to arm.
-    @ViewBuilder
-    private var markerToggle: some View {
-        if mode != .stream {
-            Button(action: onToggleMarker) {
-                Image(systemName: isMarkerArmed ? "viewfinder.circle.fill" : "viewfinder.circle")
-                    .foregroundStyle(isMarkerArmed ? Color.orange : Color.secondary)
-            }
-            .accessibilityLabel(isMarkerArmed ? "Marker reference armed" : "Arm marker reference")
-            .disabled(isActive)
         }
     }
 
@@ -148,46 +128,35 @@ struct StatusBarView: View {
     // Mirrors SettingsView's presentation of the streaming status, including
     // the failure reason, so the two screens never disagree about it.
     private var statusColor: Color {
-        switch mode {
-        case .stream:
+        if mode == .stream {
             switch status {
             case .stopped: return .gray
             case .connecting: return .yellow
             case .ready: return .green
             case .failed: return .red
             }
-        case .video:
-            switch recordingState {
-            case .idle: return .gray
-            case .recording: return .red
-            case .finishing: return .yellow
-            }
-        case .photo:
-            return lastCaptureName == nil ? .gray : .green
+        }
+        switch flowState.step {
+        case nil: return lastCaptureName == nil ? .gray : .green
+        case .recording: return .red
+        case .packing: return .yellow
+        default: return flowState.isBusy ? .yellow : .orange
         }
     }
 
     @ViewBuilder
     private var statusText: some View {
-        switch mode {
-        case .stream:
+        if mode == .stream {
             Text(streamStatusText)
-        case .video:
-            switch recordingState {
-            case .idle:
-                Text(lastCaptureName.map { "Saved \($0)" } ?? "Ready to record")
-            case .recording(let since):
-                // A live elapsed count, which Text keeps ticking on its own
-                HStack(spacing: 4) {
-                    Text("Recording")
-                    Text(since, style: .timer)
-                        .monospacedDigit()
-                }
-            case .finishing:
-                Text("Saving…")
+        } else if case .recording(let since) = recordingState {
+            // A live elapsed count, which Text keeps ticking on its own
+            HStack(spacing: 4) {
+                Text("Recording")
+                Text(since, style: .timer)
+                    .monospacedDigit()
             }
-        case .photo:
-            Text(lastCaptureName.map { "Saved \($0)" } ?? "Ready")
+        } else {
+            Text(captureStatusText)
         }
     }
 
@@ -200,49 +169,62 @@ struct StatusBarView: View {
         }
     }
 
-    private var statusAccessibilityText: String {
-        switch mode {
-        case .stream:
-            return streamStatusText
-        case .video:
-            switch recordingState {
-            case .idle: return lastCaptureName.map { "Saved \($0)" } ?? "Ready to record"
-            case .recording: return "Recording"
-            case .finishing: return "Saving"
-            }
-        case .photo:
-            return lastCaptureName.map { "Saved \($0)" } ?? "Ready"
+    private var captureStatusText: String {
+        switch flowState.step {
+        case nil: return lastCaptureName.map { "Saved \($0)" } ?? "Ready"
+        case .markerImage?: return flowState.isBusy ? "Taking marker image…" : "Marker image"
+        case .plateImage?: return flowState.isBusy ? "Taking plate…" : "Clean plate"
+        case .readyToRecord?: return "Ready to record"
+        case .recording?: return "Recording"
+        case .packing?: return "Packing…"
         }
+    }
+
+    private var statusAccessibilityText: String {
+        mode == .stream ? streamStatusText : captureStatusText
     }
 
     // MARK: - Primary action
 
+    /// Connect or disconnect in stream mode; otherwise Start Capture, then the
+    /// flow's step action, with the prompt itself drawn by the flow overlay.
     private var primaryButton: some View {
         Button(action: onPrimaryAction) {
             Image(systemName: primaryImage)
                 .foregroundStyle(primaryColor)
         }
         .accessibilityLabel(primaryLabel)
-        .disabled(recordingState == .finishing)
+        .disabled(primaryDisabled)
+    }
+
+    private var primaryDisabled: Bool {
+        mode != .stream && flowState.isBusy
     }
 
     private var primaryImage: String {
-        switch mode {
-        case .stream: return isActive ? "pause.fill" : "play.fill"
-        case .video: return isActive ? "stop.fill" : "record.circle"
-        case .photo: return "camera.shutter.button.fill"
+        if mode == .stream {
+            return isStreaming ? "pause.fill" : "play.fill"
+        }
+        switch flowState.step {
+        case nil: return "play.circle"
+        case .markerImage?, .plateImage?: return "camera.shutter.button.fill"
+        case .readyToRecord?: return "record.circle"
+        case .recording?: return "stop.fill"
+        case .packing?: return "hourglass"
         }
     }
 
     private var primaryColor: Color {
-        mode == .video ? .red : .primary
+        switch flowState.step {
+        case .readyToRecord?, .recording?: return .red
+        default: return .primary
+        }
     }
 
     private var primaryLabel: String {
-        switch mode {
-        case .stream: return isActive ? "Disconnect" : "Connect"
-        case .video: return isActive ? "Stop Recording" : "Record"
-        case .photo: return "Take Photo"
+        if mode == .stream {
+            return isStreaming ? "Disconnect" : "Connect"
         }
+        return flowState.step?.actionLabel ?? "Start Capture"
     }
 }

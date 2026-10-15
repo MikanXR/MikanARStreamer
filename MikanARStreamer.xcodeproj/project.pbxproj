@@ -78,6 +78,8 @@
 		A1000164 /* CameraMotionDetectorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100004E /* CameraMotionDetectorTests.swift */; };
 		A1000165 /* LegacyCapturePackerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100004F /* LegacyCapturePackerTests.swift */; };
 		A1000166 /* AlignmentStatusPollerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000050 /* AlignmentStatusPollerTests.swift */; };
+		A1000167 /* CaptureFlowSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000051 /* CaptureFlowSession.swift */; };
+		A1000169 /* CapturePromptViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000052 /* CapturePromptViews.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -138,6 +140,8 @@
 		A100004E /* CameraMotionDetectorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraMotionDetectorTests.swift; sourceTree = "<group>"; };
 		A100004F /* LegacyCapturePackerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LegacyCapturePackerTests.swift; sourceTree = "<group>"; };
 		A1000050 /* AlignmentStatusPollerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlignmentStatusPollerTests.swift; sourceTree = "<group>"; };
+		A1000051 /* CaptureFlowSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureFlowSession.swift; sourceTree = "<group>"; };
+		A1000052 /* CapturePromptViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapturePromptViews.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -197,6 +201,8 @@
 				A1000041 /* CapturesView.swift */,
 				A1000042 /* CaptureSounds.swift */,
 				A1000045 /* DepthTrack.swift */,
+				A1000051 /* CaptureFlowSession.swift */,
+				A1000052 /* CapturePromptViews.swift */,
 				A1000047 /* CaptureArchive.swift */,
 				A1000048 /* CaptureFlow.swift */,
 				A1000049 /* CameraMotionDetector.swift */,
@@ -364,6 +370,8 @@
 				A1000151 /* CapturesView.swift in Sources */,
 				A1000152 /* CaptureSounds.swift in Sources */,
 				A1000155 /* DepthTrack.swift in Sources */,
+				A1000167 /* CaptureFlowSession.swift in Sources */,
+				A1000169 /* CapturePromptViews.swift in Sources */,
 				A1000158 /* CaptureArchive.swift in Sources */,
 				A100015A /* CaptureFlow.swift in Sources */,
 				A100015C /* CameraMotionDetector.swift in Sources */,

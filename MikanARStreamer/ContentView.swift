@@ -4,7 +4,8 @@ struct ContentView: View {
     @EnvironmentObject private var appState: AppState
 
     var body: some View {
-        VideoView(session: appState.streamingSession)
+        let session = appState.streamingSession
+        VideoView(session: session, flow: session.flowSession, poller: session.alignmentPoller)
     }
 }
 

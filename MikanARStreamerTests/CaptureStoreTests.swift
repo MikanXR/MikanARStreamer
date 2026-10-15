@@ -35,122 +35,63 @@ final class CaptureStoreTests: XCTestCase {
     }
 
     func testMediaURLAndRelativePath() {
-        let url = CaptureStore.mediaURL(name: "take_20260101_120000", ext: "mp4")
-        XCTAssertEqual(url.lastPathComponent, "take_20260101_120000.mp4")
+        let url = CaptureStore.mediaURL(name: "take_20260101_120000", ext: "trackcamera")
+        XCTAssertEqual(url.lastPathComponent, "take_20260101_120000.trackcamera")
         XCTAssertEqual(url.deletingLastPathComponent().path, CaptureStore.documentsDirectory.path)
-        XCTAssertEqual(CaptureStore.relativePath(url), "Documents/take_20260101_120000.mp4")
+        XCTAssertEqual(CaptureStore.relativePath(url), "Documents/take_20260101_120000.trackcamera")
     }
 
     // MARK: - Listing
 
-    func testListPairsSidecarsAndIgnoresStrays() throws {
+    func testListReadsArchivesAndSkipsEverythingElse() throws {
         let directory = try makeTemporaryDirectory()
 
-        try write("take_a.mp4", in: directory)
-        try write("take_a.pose.json", in: directory)
-        try write("take_b.jpg", in: directory)
-        // A sidecar with no media beside it, and a file that is neither.
-        try write("orphan.pose.json", in: directory)
+        try writeArchive("take_a.trackcamera", kind: .trackcamera, in: directory, withDepth: true)
+        try writeArchive("take_b.stillphoto", kind: .stillphoto, in: directory, interrupted: false)
+        try writeArchive("take_c.stillcamera", kind: .stillcamera, in: directory, interrupted: true)
+        // Loose media, a stray file, and an archive that is not one
+        try write("loose.mp4", in: directory)
         try write("notes.txt", in: directory)
+        try write("broken.trackcamera", in: directory)
 
         let captures = CaptureStore.listCaptures(in: directory)
-        XCTAssertEqual(Set(captures.map(\.name)), ["take_a.mp4", "take_b.jpg"])
+        XCTAssertEqual(Set(captures.map(\.name)), ["take_a.trackcamera", "take_b.stillphoto", "take_c.stillcamera"])
 
-        let movie = try XCTUnwrap(captures.first { $0.name == "take_a.mp4" })
-        XCTAssertEqual(movie.kind, .movie)
-        XCTAssertEqual(movie.takeName, "take_a")
-        XCTAssertEqual(movie.sidecarURL?.lastPathComponent, "take_a.pose.json")
-        XCTAssertGreaterThan(movie.byteCount, 0)
+        let track = try XCTUnwrap(captures.first { $0.name == "take_a.trackcamera" })
+        XCTAssertEqual(track.kind, .trackcamera)
+        XCTAssertEqual(track.takeName, "take_a")
+        XCTAssertTrue(track.hasDepth)
+        XCTAssertFalse(track.isInterrupted)
+        XCTAssertGreaterThan(track.byteCount, 0)
 
-        let photo = try XCTUnwrap(captures.first { $0.name == "take_b.jpg" })
-        XCTAssertEqual(photo.kind, .photo)
-        XCTAssertNil(photo.sidecarURL)
-    }
-
-    func testListPairsDepthSidecars() throws {
-        let directory = try makeTemporaryDirectory()
-        try write("take_a.mp4", in: directory)
-        try write("take_a.pose.json", in: directory)
-        try write("take_a.depth.bin", in: directory)
-        try write("take_a.conf.bin", in: directory)
-        // A movie with only one of the two depth files is not a depth take.
-        try write("take_b.mp4", in: directory)
-        try write("take_b.depth.bin", in: directory)
-
-        let captures = CaptureStore.listCaptures(in: directory)
-        XCTAssertEqual(Set(captures.map(\.name)), ["take_a.mp4", "take_b.mp4"])
-
-        let full = try XCTUnwrap(captures.first { $0.name == "take_a.mp4" })
-        XCTAssertTrue(full.hasDepth)
-        XCTAssertEqual(full.depthURL?.lastPathComponent, "take_a.depth.bin")
-        XCTAssertEqual(full.confidenceURL?.lastPathComponent, "take_a.conf.bin")
-        XCTAssertEqual(
-            full.sidecarURLs.map(\.lastPathComponent),
-            ["take_a.pose.json", "take_a.depth.bin", "take_a.conf.bin"])
-
-        let half = try XCTUnwrap(captures.first { $0.name == "take_b.mp4" })
-        XCTAssertFalse(half.hasDepth)
-        XCTAssertNil(half.sidecarURL)
-        XCTAssertEqual(half.sidecarURLs, [])
-    }
-
-    func testMarkerDetection() throws {
-        let directory = try makeTemporaryDirectory()
-        try write("take_a.mp4", in: directory)
-        try write("take_a_marker.jpg", in: directory)
-
-        let captures = CaptureStore.listCaptures(in: directory)
-        XCTAssertEqual(captures.first { $0.name == "take_a_marker.jpg" }?.isMarker, true)
-        XCTAssertEqual(captures.first { $0.name == "take_a.mp4" }?.isMarker, false)
+        let still = try XCTUnwrap(captures.first { $0.name == "take_c.stillcamera" })
+        XCTAssertTrue(still.isInterrupted)
+        XCTAssertFalse(still.hasDepth)
     }
 
     func testListIsNewestFirst() throws {
         let directory = try makeTemporaryDirectory()
-        try write("oldest.mp4", in: directory, created: Date(timeIntervalSince1970: 1_700_000_000))
-        try write("middle.mp4", in: directory, created: Date(timeIntervalSince1970: 1_700_000_100))
-        try write("newest.jpg", in: directory, created: Date(timeIntervalSince1970: 1_700_000_200))
+        try writeArchive("oldest.stillphoto", kind: .stillphoto, in: directory, created: Date(timeIntervalSince1970: 1_700_000_000))
+        try writeArchive("middle.stillphoto", kind: .stillphoto, in: directory, created: Date(timeIntervalSince1970: 1_700_000_100))
+        try writeArchive("newest.stillphoto", kind: .stillphoto, in: directory, created: Date(timeIntervalSince1970: 1_700_000_200))
 
         XCTAssertEqual(
             CaptureStore.listCaptures(in: directory).map(\.name),
-            ["newest.jpg", "middle.mp4", "oldest.mp4"])
+            ["newest.stillphoto", "middle.stillphoto", "oldest.stillphoto"])
     }
 
     // MARK: - Deleting
 
-    func testDeleteRemovesMediaAndSidecar() throws {
+    func testDeleteRemovesTheOneFile() throws {
         let directory = try makeTemporaryDirectory()
-        try write("take_a.mp4", in: directory)
-        try write("take_a.pose.json", in: directory)
+        try writeArchive("take_a.stillphoto", kind: .stillphoto, in: directory)
+        try write("other.mp4", in: directory)
 
         let capture = try XCTUnwrap(CaptureStore.listCaptures(in: directory).first)
         try CaptureStore.delete(capture)
 
         XCTAssertTrue(CaptureStore.listCaptures(in: directory).isEmpty)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent("take_a.mp4").path))
-        XCTAssertFalse(
-            FileManager.default.fileExists(atPath: directory.appendingPathComponent("take_a.pose.json").path))
-    }
-
-    func testDeleteRemovesDepthSidecars() throws {
-        let directory = try makeTemporaryDirectory()
-        for name in ["take_a.mp4", "take_a.pose.json", "take_a.depth.bin", "take_a.conf.bin"] {
-            try write(name, in: directory)
-        }
-
-        let capture = try XCTUnwrap(CaptureStore.listCaptures(in: directory).first)
-        try CaptureStore.delete(capture)
-
-        let remaining = try FileManager.default.contentsOfDirectory(atPath: directory.path)
-        XCTAssertEqual(remaining, [])
-    }
-
-    func testDeleteWithoutSidecarSucceeds() throws {
-        let directory = try makeTemporaryDirectory()
-        try write("take_a.jpg", in: directory)
-
-        let capture = try XCTUnwrap(CaptureStore.listCaptures(in: directory).first)
-        XCTAssertNoThrow(try CaptureStore.delete(capture))
-        XCTAssertTrue(CaptureStore.listCaptures(in: directory).isEmpty)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path), ["other.mp4"])
     }
 
     // MARK: - Helpers
@@ -163,9 +104,43 @@ final class CaptureStoreTests: XCTestCase {
         return directory
     }
 
-    private func write(_ name: String, in directory: URL, created: Date? = nil) throws {
+    private func write(_ name: String, in directory: URL) throws {
+        try Data("x".utf8).write(to: directory.appendingPathComponent(name))
+    }
+
+    /// A small archive of the kind, with placeholder members
+    private func writeArchive(_ name: String, kind: CaptureArchiveKind, in directory: URL,
+                              withDepth: Bool = false, interrupted: Bool = false, created: Date? = nil) throws {
+        let scratch = directory.appendingPathComponent(".scratch-\(name)", isDirectory: true)
+        try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+
+        var members: [CaptureMemberRole: URL] = [:]
+        func member(_ role: CaptureMemberRole, _ file: String, _ content: String) throws {
+            let url = scratch.appendingPathComponent(file)
+            try Data(content.utf8).write(to: url)
+            members[role] = url
+        }
+        let track = "{\"format\": \"mikan-pose-track\", \"version\": 1, \"session_id\": \"s\", \"image_width\": 4, "
+            + "\"image_height\": 3, \"first_capture_timestamp_us\": 0, \"frames\": []}"
+        switch kind {
+        case .stillphoto:
+            try member(.plateImage, "plate.jpg", "plate")
+        case .stillcamera:
+            try member(.movie, "movie.mp4", "movie")
+        case .trackcamera:
+            try member(.movie, "movie.mp4", "movie")
+            try member(.moviePose, "movie.pose.json", track)
+            if withDepth {
+                try member(.depth, "movie.depth.bin", "dd")
+                try member(.confidence, "movie.conf.bin", "c")
+            }
+        }
+
+        var manifest = CaptureManifest(kind: kind, sessionId: "s", createdUtc: CaptureManifest.makeCreatedUtc())
+        manifest.interrupted = interrupted
         let url = directory.appendingPathComponent(name)
-        try Data("x".utf8).write(to: url)
+        try CaptureArchiveWriter.write(to: url, manifest: manifest, memberFiles: members)
         if let created {
             try FileManager.default.setAttributes([.creationDate: created], ofItemAtPath: url.path)
         }

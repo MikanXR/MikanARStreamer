@@ -128,33 +128,40 @@ Bundle identifier: `com.mikan.ARStreamer`.
 
 ### Capture modes
 
-The capture screen has three modes, picked with the icon trio in the control bar. Streaming and recording are exclusive consumers of the camera frames, so starting one stops the other, and the mode is locked while either runs.
+The capture screen has four modes, picked with the icons in the control bar. Three are guided captures that each produce one capture archive, and the fourth streams live. Streaming and a capture are exclusive consumers of the camera frames, and the mode is locked while either runs.
 
-| Mode | Primary button | Produces |
+| Mode | Steps | Produces |
 |---|---|---|
+| Still Photo | Marker image, then clean plate | `Documents/take_YYYYMMDD_HHMMSS.stillphoto` |
+| Still Camera | Marker image, clean plate, then record until stopped | `Documents/take_YYYYMMDD_HHMMSS.stillcamera` |
+| Track Camera | Marker image, then record until stopped, with LiDAR depth on a device that has it | `Documents/take_YYYYMMDD_HHMMSS.trackcamera` |
 | Stream | Connect / Disconnect | RTP video with pose to the Mikan host (below) |
-| Video | Record / Stop | `Documents/take_YYYYMMDD_HHMMSS.mp4` (H.264 at the configured bitrate and FPS) plus `take_YYYYMMDD_HHMMSS.pose.json`, and on a LiDAR device the `.depth.bin` and `.conf.bin` depth sidecars |
-| Photo | Shutter | `Documents/take_YYYYMMDD_HHMMSS.jpg` (sensor orientation, no EXIF rotation) plus its one-frame `.pose.json` |
 
-The **marker reference** toggle (the viewfinder icon, shown in the two recording modes) arms the next capture as the marker reference for the most recent take: the same shot with MikanXR's origin ArUco marker in frame, named `<take>_marker.*`. It disarms after one capture. Capture the reference in the same app run as the take it belongs to: both pose tracks carry the same `session_id`, which is how the editor knows the solved alignment applies. Recordings finish before the app backgrounds, so a take is never truncated.
+A capture is one file: an uncompressed POSIX ustar archive whose first member is a `capture.json` manifest naming the others by role (`plate_image`, `marker_image`, `marker_pose`, `movie`, `movie_pose`, `depth`, `confidence`). MikanXR's `docs/reference/videosources.md` is the authoritative description of the format and of how the editor consumes it. Every phone capture carries its **marker image**, the same shot with MikanXR's origin ArUco marker in frame, and that image's one-frame pose track, which is what lets the editor align the capture to its stage. The manifest's `pose_space` is `arkit_world`, and `session_id` is the ARKit world origin every track in the archive was recorded in.
 
-A capture is audible as well as visible: the shutter click for a photo, and the start and stop tones for a recording.
+Starting a capture opens a prompt over the video that walks the steps. The prompt's button and the control bar's primary button do the same thing, and **Cancel** drops the capture. The two still kinds watch the camera against the marker image's pose (1 cm or 0.5 degrees): a Still Photo whose camera moves before the plate restarts at the marker image, and a Still Camera whose camera moves while recording stops and keeps what it has, flagged `interrupted` in the manifest. A limited tracking state counts as unknown rather than as a move. Backgrounding the app mid-recording stops and packs the take, and backgrounding between shots drops it.
 
-A video take also records the LiDAR. For the span of the take the ARKit session runs with `.sceneDepth` (the raw per-frame depth, not the smoothed variant) and autofocus off so the recorded intrinsics hold still, and each written movie frame's 256x192 depth and confidence maps go to two binary sidecars (below). The LiDAR is handed back when the take finishes; streaming and the marker reference take never use it. A device without LiDAR records video and pose only.
+Each shot lands in a working directory `Documents/<take>.capture/` and is packed into the archive when the flow completes, after which the directory is removed. A working directory a crash left behind is removed at the next launch, when any loose `.jpg` and `.mp4` takes an earlier build wrote are also packed into archives by the editor's grouping rules, so they can still be uploaded.
+
+A capture is audible as well as visible: the shutter click for an image, and the start and stop tones for a recording.
+
+A Track Camera take also records the LiDAR. For the span of the recording the ARKit session runs with `.sceneDepth` (the raw per-frame depth, not the smoothed variant) and autofocus off so the recorded intrinsics hold still, and each written movie frame's 256x192 depth and confidence maps go to the `depth` and `confidence` members (below). The LiDAR is handed back when the recording finishes. Streaming, the marker image, and the still kinds never use it. A device without LiDAR records video and pose only.
+
+In Stream mode a prompt asks the operator to point the camera at the origin marker until the editor reports the stream aligned. The app polls `GET http://<host>:<HTTP port>/arkit/alignment?port=<base port>` about once a second. The editor solves the alignment itself once it has seen the marker steadily, so the prompt clears without anyone at the PC. While the editor cannot be reached the prompt says so and can be dismissed.
 
 #### Captures panel
 
-The photo-stack button in the control bar opens **Captures**, a list of everything on the phone. Each row shows a thumbnail, the take name, when it was shot, its size, a movie's length, a **Marker** badge for a marker reference, a pose-track icon when a sidecar sits beside the file, and a cube icon when the depth sidecars do. Swipe a row to upload or delete it, or tap **Edit** to select several and use **Upload Selected** or **Delete Selected**. Deleting a capture removes its sidecars too.
+The photo-stack button in the control bar opens **Captures**, a list of every archive on the phone. Each row shows a thumbnail (the plate image, else the marker image), the take name, the kind, when it was shot, its size, a track camera's length, an **Interrupted** badge for a still camera the phone stopped, and a cube icon when the depth members are present. Tap a row's arrow to upload it, swipe it to delete it, or tap **Select** for several at once with **Upload Selected** or **Delete Selected**. Deleting a capture removes the one file.
 
-Upload POSTs each file to MikanXR's HTTP server at `/assets/upload`, one file at a time: movies land in the project's `movies` folder, photos in `textures`, and each sidecar follows its media. A row's progress is weighted by file size, since a take's depth sidecars can outweigh its movie. Set the destination with the **MikanXR HTTP Port** setting (`8090` by default) and the existing host field, and turn on **Allow connections from other machines** in the editor's HTTP Triggers panel, otherwise the server only answers the loopback address.
+Upload POSTs the archive to MikanXR's HTTP server at `/assets/upload`, one capture per request into the project's `captures` folder, streamed from disk at this end and to disk at the editor's. Set the destination with the **MikanXR HTTP Port** setting (`8090` by default) and the existing host field, and turn on **Allow connections from other machines** in the editor's HTTP Triggers panel, otherwise the server only answers the loopback address.
 
 As a fallback the files are visible in the Files app and Finder (file sharing is enabled), and `xcrun devicectl device copy from --domain-type appDataContainer --domain-identifier com.mikan.ARStreamer --source Documents/<name>` pulls one from a script.
 
-Once a take, its pose track, and the marker reference pair are in a MikanXR project's `movies` folder, point a File Video Source at them; the editor's Align Camera flow then samples the reference recording.
+Once a capture is in a MikanXR project's `captures` folder, point a File Video Source at it. The editor's Align Camera flow then samples the marker image.
 
-#### Pose track sidecar
+#### Pose track members
 
-Every movie and photo gets a `<name>.pose.json` beside it, the same fields the RTP extension carries:
+The `movie_pose` member of a track camera and the `marker_pose` member of every capture are `mikan-pose-track` JSON, the same fields the RTP extension carries:
 
 ```json
 {"format": "mikan-pose-track", "version": 2, "session_id": "<UUID per ARKit world origin>",
@@ -165,11 +172,11 @@ Every movie and photo gets a `<name>.pose.json` beside it, the same fields the R
              "fx": 1450.1, "fy": 1450.1, "cx": 960.0, "cy": 720.0}]}
 ```
 
-`time_us` is relative to the first written frame and matches the movie's presentation times; a pose is only recorded for frames that reached the file. MikanXR's `docs/reference/videosources.md` is the authoritative description of how the editor consumes it.
+`time_us` is relative to the first written frame and matches the movie's presentation times; a pose is only recorded for frames that reached the file. A marker image's track has one frame at zero. A still camera's movie carries no pose track, since the camera does not move.
 
-#### Depth sidecars
+#### Depth members
 
-A video take on a LiDAR device also gets `<name>.depth.bin` and `<name>.conf.bin`. Both are headerless arrays of fixed-size records, one per movie frame, in the same order as the pose track's `frames`, so record `i` is the depth of frame `i` and pose `i`. A depth record is `depth_width * depth_height` little-endian uint16 values in `depth_unit_mm` millimetres (0 where the sensor reported nothing), a confidence record the same count of uint8 values with ARKit's 0 low / 1 medium / 2 high. The three `depth_*` keys appear in the pose track only when the sidecars exist. The depth camera's intrinsics are the frame's colour intrinsics scaled by `depth_width / image_width` and `depth_height / image_height`. A frame that reached the movie before the sensor delivered is a zero record, so the files never fall out of step with the pose track.
+A track camera on a LiDAR device also carries `movie.depth.bin` and `movie.conf.bin`. Both are headerless arrays of fixed-size records, one per movie frame, in the same order as the pose track's `frames`, so record `i` is the depth of frame `i` and pose `i`. A depth record is `depth_width * depth_height` little-endian uint16 values in `depth_unit_mm` millimetres (0 where the sensor reported nothing), a confidence record the same count of uint8 values with ARKit's 0 low / 1 medium / 2 high. The three `depth_*` keys appear in the pose track only when the members exist. The depth camera's intrinsics are the frame's colour intrinsics scaled by `depth_width / image_width` and `depth_height / image_height`. A frame that reached the movie before the sensor delivered is a zero record, so the members never fall out of step with the pose track.
 
 ### Streaming from the app
 
@@ -205,12 +212,14 @@ While MikanXR's ARKit debug channel is listening, `arkit send <command>` reaches
 | `ping` | Replies `pong` |
 | `verbose [on\|off]` | Toggles the per-frame encode trace relay |
 | `stats` | Session counters, one per line, including `depthFramesWritten` for the recording in progress |
-| `mode [photo\|video\|stream]` | Reads or sets the capture mode |
-| `capture [marker]` | Takes a photo and replies with its paths, size and dimensions |
-| `record [start [marker]\|stop]` | Starts or finishes a recording; `record` and `record start` reply with `depth on\|off`, and `record stop` adds the depth sidecar paths and frame counts when depth was recorded |
-| `captures list` | One line per capture: `<name> <photo\|movie> <bytes> <sidecar\|-> <marker\|-> <depth\|->`, or `none` |
+| `mode [stillphoto\|stillcamera\|trackcamera\|stream]` | Reads or sets the capture mode |
+| `flow [state]` | The capture in progress as `kind`, `step`, `busy`, `interrupted`, `depth on\|off`, `lastCapture`, and a `notice` when the flow restarted or stopped early |
+| `flow start <stillphoto\|stillcamera\|trackcamera>` | Begins a guided capture and replies with its state |
+| `flow advance` | The current step's primary action; replies once the shot is on disk, or once the archive is when the step was the last |
+| `flow cancel` | Drops the capture and its working directory |
+| `captures list` | One line per capture: `<name> <kind> <bytes> <depth\|-> <interrupted\|->`, or `none` |
 | `captures upload <name>` | Queues that capture for upload and replies `queued <name>`; the outcome is logged to the editor |
-| `captures delete <name>` | Deletes the capture and its sidecars |
+| `captures delete <name>` | Deletes the capture |
 
 ### Validating output with the test receiver
 
@@ -269,10 +278,15 @@ The iPhone **pushes** UDP to Mikan on a single RTP video stream; pose rides insi
 | `H264Encoder.swift` | VideoToolbox H.264 compression |
 | `H264RTPPacketizer.swift` | AVCC → Annex-B, RFC 6184 RTP packetization (single-NAL + FU-A); embeds pose in each packet's RTP header extension |
 | `UDPStreamer.swift` | UDP send with connection-state + error tracking |
-| `StreamingSession.swift` | Orchestrates capture → encode → packetize → send; owns the recording and photo modes; publishes status + stats |
+| `StreamingSession.swift` | Orchestrates capture → encode → packetize → send; the photo and movie primitives the flows record with; publishes status + stats |
+| `CaptureArchive.swift` | The capture archive: the ustar writer and reader for the accepted subset, and the `capture.json` manifest |
+| `CaptureFlow.swift` / `CaptureFlowSession.swift` | The step machine of each guided capture, and the session that drives it: working directory, shots, motion watch, packing |
+| `CameraMotionDetector.swift` | Pose-against-reference motion test for the still kinds |
 | `MovieRecorder.swift` / `PhotoCapture.swift` | AVAssetWriter H.264 recording and JPEG stills, each with a pose track |
-| `PoseTrack.swift` / `DepthTrack.swift` / `CaptureStore.swift` | The pose track and depth sidecar formats, take naming, and listing what is in Documents |
+| `PoseTrack.swift` / `DepthTrack.swift` / `CaptureStore.swift` | The pose track and depth record formats, take naming, and listing the archives in Documents |
+| `LegacyCapturePacker.swift` | Packs the loose takes of an earlier build into archives at launch |
 | `CaptureUploader.swift` / `CapturesView.swift` | Sequential HTTP upload of captures to MikanXR, and the Captures sheet that drives it |
+| `AlignmentStatusPoller.swift` / `CapturePromptViews.swift` | Stream mode's alignment poll, and the flow and alignment prompts over the video |
 | `CaptureSounds.swift` | Shutter and record start/stop system sounds |
 | `SettingsView.swift` / `AppSettings.swift` | Configuration UI + persistence |
 | `StatsOverlayView.swift` | Live telemetry overlay |
@@ -281,7 +295,7 @@ The iPhone **pushes** UDP to Mikan on a single RTP video stream; pose rides insi
 
 ## Testing
 
-Unit tests live in the `MikanARStreamerTests` target (H.264 encode, RTP packetization including pose-in-extension framing, the pose track and depth sidecars, movie recording, take naming). They run on the Simulator — no device required.
+Unit tests live in the `MikanARStreamerTests` target (H.264 encode, RTP packetization including pose-in-extension framing, the capture archive round trip, the capture flows and the motion detector, the pose track and depth records, movie recording, legacy take packing, the capture listing and upload addressing, the alignment poll). They run on the Simulator — no device required.
 
 ```bash
 xcodebuild test \

@@ -1,11 +1,11 @@
 import Foundation
 
-/// Where captured photos and movies go, and how they are named.
+/// Where captures go, and how they are named.
 ///
 /// Everything lands in the app's Documents directory so `devicectl device copy
 /// from` and the Files app can reach it, the same place `ScreenCapture` writes.
-/// Deliberately free of AVFoundation and UIKit so the naming rules can be unit
-/// tested on the simulator.
+/// Deliberately free of AVFoundation and UIKit so the naming and listing rules
+/// can be unit tested on the simulator.
 enum CaptureStore {
 
     /// The app's Documents directory.
@@ -24,7 +24,9 @@ enum CaptureStore {
         return "take_\(formatter.string(from: date))"
     }
 
-    /// The name of the marker photo that accompanies a take.
+    /// The name of the marker take that paired with a loose take, before
+    /// captures carried their marker image inside. Kept for the one-time
+    /// packing of those takes.
     static func markerName(for takeName: String) -> String {
         "\(takeName)_marker"
     }
@@ -40,7 +42,7 @@ enum CaptureStore {
         return cleaned.isEmpty ? "take" : String(cleaned.prefix(64))
     }
 
-    /// The full path for a media file named `name` with extension `ext`.
+    /// The full path for a file named `name` with extension `ext`.
     static func mediaURL(name: String, ext: String) -> URL {
         documentsDirectory.appendingPathComponent(name).appendingPathExtension(ext)
     }
@@ -52,12 +54,9 @@ enum CaptureStore {
 
     // MARK: - Browsing what has been captured
 
-    /// Every photo and movie in `directory`, newest first, each paired with its
-    /// pose sidecar and its depth sidecars when they are on disk.
-    ///
-    /// Only the two media extensions this app writes are listed. A sidecar with
-    /// no media beside it is not a capture and is skipped, so a half-deleted
-    /// set cannot appear as a row that has nothing to upload.
+    /// Every capture archive in `directory`, newest first, with what its
+    /// manifest says. An archive whose manifest does not read is skipped
+    /// rather than shown as a row that cannot be uploaded.
     static func listCaptures(in directory: URL = documentsDirectory) -> [Capture] {
         let manager = FileManager.default
         let keys: [URLResourceKey] = [.creationDateKey, .contentModificationDateKey, .fileSizeKey]
@@ -72,19 +71,17 @@ enum CaptureStore {
 
         var captures: [Capture] = []
         for entry in entries {
-            guard let kind = CaptureKind(fileExtension: entry.pathExtension) else { continue }
+            guard let kind = CaptureArchiveKind(fileExtension: entry.pathExtension) else { continue }
+            guard let reader = try? CaptureArchiveReader(url: entry),
+                  let manifest = try? reader.readManifest(), manifest.kind == kind else {
+                DebugLog.warning("CaptureStore", "Skipping \(entry.lastPathComponent): not a readable capture")
+                continue
+            }
 
             let values = try? entry.resourceValues(forKeys: Set(keys))
-            let sidecar = PoseTrack.sidecarURL(for: entry)
-            let depth = DepthTrack.depthSidecarURL(for: entry)
-            let confidence = DepthTrack.confidenceSidecarURL(for: entry)
-
             captures.append(Capture(
-                mediaURL: entry,
-                kind: kind,
-                sidecarURL: manager.fileExists(atPath: sidecar.path) ? sidecar : nil,
-                depthURL: manager.fileExists(atPath: depth.path) ? depth : nil,
-                confidenceURL: manager.fileExists(atPath: confidence.path) ? confidence : nil,
+                url: entry,
+                manifest: manifest,
                 createdAt: values?.creationDate ?? values?.contentModificationDate ?? Date.distantPast,
                 byteCount: Int64(values?.fileSize ?? 0)
             ))
@@ -97,80 +94,39 @@ enum CaptureStore {
         }
     }
 
-    /// Remove a capture and every sidecar beside it. A missing sidecar is not
-    /// an error: the media is what the user asked to delete, and a photo whose
-    /// write was interrupted may never have had one.
+    /// Remove a capture, which is one file.
     static func delete(_ capture: Capture) throws {
-        let manager = FileManager.default
-        try manager.removeItem(at: capture.mediaURL)
-
-        let sidecars = [
-            PoseTrack.sidecarURL(for: capture.mediaURL),
-            DepthTrack.depthSidecarURL(for: capture.mediaURL),
-            DepthTrack.confidenceSidecarURL(for: capture.mediaURL)
-        ]
-        for sidecar in sidecars where manager.fileExists(atPath: sidecar.path) {
-            try manager.removeItem(at: sidecar)
-        }
+        try FileManager.default.removeItem(at: capture.url)
     }
 }
 
 // MARK: - Capture
 
-/// Which of the two media kinds a capture is. Derived from the extension rather
-/// than stored, because the file on disk is the only record that survives a
-/// relaunch.
-enum CaptureKind: String, Sendable {
-    case photo
-    case movie
-
-    init?(fileExtension: String) {
-        switch fileExtension.lowercased() {
-        case "jpg": self = .photo
-        case "mp4": self = .movie
-        default: return nil
-        }
-    }
-}
-
-/// One capture on disk: the media file, the sidecars beside it, and the file
-/// facts a list row shows without touching the file again.
+/// One capture archive on disk: the file, its manifest, and the file facts a
+/// list row shows without touching the file again.
 struct Capture: Identifiable, Hashable, Sendable {
-    let mediaURL: URL
-    let kind: CaptureKind
-    /// The `<take>.pose.json` beside the media, or nil when none was written.
-    let sidecarURL: URL?
-    /// The `<take>.depth.bin` and `<take>.conf.bin` beside a movie that
-    /// recorded LiDAR depth, or nil for one that did not.
-    let depthURL: URL?
-    let confidenceURL: URL?
+    let url: URL
+    let manifest: CaptureManifest
     let createdAt: Date
     let byteCount: Int64
 
-    var id: URL { mediaURL }
+    var id: URL { url }
 
-    /// Whether both depth sidecars are present. One without the other is a
-    /// broken take, and is neither shown nor uploaded as having depth.
-    var hasDepth: Bool { depthURL != nil && confidenceURL != nil }
+    var kind: CaptureArchiveKind { manifest.kind }
 
-    /// Every sidecar to send or delete with the media, in upload order.
-    var sidecarURLs: [URL] {
-        var urls: [URL] = []
-        if let sidecarURL { urls.append(sidecarURL) }
-        if hasDepth, let depthURL, let confidenceURL {
-            urls.append(depthURL)
-            urls.append(confidenceURL)
-        }
-        return urls
-    }
+    /// Whether the archive carries the LiDAR depth and confidence tracks.
+    var hasDepth: Bool { manifest.members[.depth] != nil && manifest.members[.confidence] != nil }
+
+    /// A still camera the phone stopped because the camera moved.
+    var isInterrupted: Bool { manifest.interrupted }
 
     /// File name including the extension, which is what the upload and the
     /// `captures` debug commands address a capture by.
-    var name: String { mediaURL.lastPathComponent }
+    var name: String { url.lastPathComponent }
 
     /// The take name without the extension.
-    var takeName: String { mediaURL.deletingPathExtension().lastPathComponent }
+    var takeName: String { url.deletingPathExtension().lastPathComponent }
 
-    /// Whether this is the marker reference for a take rather than a take.
-    var isMarker: Bool { takeName.hasSuffix("_marker") }
+    static func == (lhs: Capture, rhs: Capture) -> Bool { lhs.url == rhs.url }
+    func hash(into hasher: inout Hasher) { hasher.combine(url) }
 }

@@ -1,4 +1,3 @@
-import AVFoundation
 import SwiftUI
 import UIKit
 
@@ -93,7 +92,7 @@ struct CapturesView: View {
                 Button("Delete", role: .destructive) { deletePending() }
                 Button("Cancel", role: .cancel) { pendingDeletion = [] }
             } message: {
-                Text("The pose track beside each file is deleted too.")
+                Text("A capture holds its media, marker image, and tracks in one file.")
             }
             .onAppear { reload() }
         }
@@ -107,7 +106,7 @@ struct CapturesView: View {
                 ForEach(captures) { capture in
                     CaptureRow(
                         capture: capture,
-                        state: uploader.states[capture.mediaURL] ?? .idle,
+                        state: uploader.states[capture.url] ?? .idle,
                         cache: cache,
                         showsUploadButton: !isSelecting,
                         onUpload: { uploader.upload([capture], host: host, port: port) }
@@ -135,7 +134,7 @@ struct CapturesView: View {
                 .foregroundStyle(.secondary)
             Text("No Captures")
                 .font(.headline)
-            Text("Photos and recordings appear here.")
+            Text("Captures appear here once a flow completes.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
@@ -150,7 +149,7 @@ struct CapturesView: View {
     }
 
     private func selectedCaptures() -> [Capture] {
-        captures.filter { selection.contains($0.mediaURL) }
+        captures.filter { selection.contains($0.url) }
     }
 
     private func deletePending() {
@@ -163,7 +162,7 @@ struct CapturesView: View {
                     "CapturesView",
                     "Could not delete \(capture.name): \(error.localizedDescription)")
             }
-            selection.remove(capture.mediaURL)
+            selection.remove(capture.url)
         }
         pendingDeletion = []
         reload()
@@ -215,7 +214,7 @@ private struct CaptureRow: View {
             }
         }
         .padding(.vertical, 2)
-        .task(id: capture.mediaURL) {
+        .task(id: capture.url) {
             thumbnail = await cache.image(for: capture)
             duration = await cache.duration(for: capture)
         }
@@ -237,7 +236,7 @@ private struct CaptureRow: View {
                     .aspectRatio(contentMode: .fill)
             } else {
                 Color.secondary.opacity(0.15)
-                Image(systemName: capture.kind == .movie ? "film" : "photo")
+                Image(systemName: capture.kind == .stillphoto ? "photo" : "film")
                     .foregroundStyle(.secondary)
             }
         }
@@ -251,19 +250,19 @@ private struct CaptureRow: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
 
-            if capture.isMarker {
-                Text("Marker")
+            Text(capture.kind.label)
+                .font(.caption2)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 1)
+                .background(Color.accentColor.opacity(0.2), in: Capsule())
+
+            if capture.isInterrupted {
+                Text("Interrupted")
                     .font(.caption2)
                     .padding(.horizontal, 5)
                     .padding(.vertical, 1)
                     .background(Color.orange.opacity(0.25), in: Capsule())
-            }
-
-            if capture.sidecarURL != nil {
-                Image(systemName: "waveform.path")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .accessibilityLabel("Has pose track")
+                    .accessibilityLabel("Stopped because the camera moved")
             }
 
             if capture.hasDepth {
@@ -323,52 +322,53 @@ private struct CaptureRow: View {
 /// Decoded thumbnails and movie durations, kept alive for the sheet's lifetime.
 ///
 /// Rows load lazily and are recycled as the list scrolls, so without a cache a
-/// take's first frame would be decoded again every time its row came back into
-/// view. Main-actor confined because that is where the rows read it from.
+/// take's image would be decoded again every time its row came back into view.
+/// The thumbnail is the plate image, else the marker image, read straight out
+/// of the archive. The duration comes from the movie's pose track, so only a
+/// track camera shows one: the movie itself sits inside the archive where
+/// AVFoundation cannot open it. Main-actor confined because that is where the
+/// rows read it from.
 @MainActor
 final class CaptureThumbnailCache: ObservableObject {
     private var images: [URL: UIImage] = [:]
     private var durations: [URL: Double] = [:]
 
     func image(for capture: Capture) async -> UIImage? {
-        if let cached = images[capture.mediaURL] { return cached }
+        if let cached = images[capture.url] { return cached }
 
-        let image: UIImage?
-        switch capture.kind {
-        case .photo: image = await Self.photoThumbnail(capture.mediaURL)
-        case .movie: image = await Self.movieThumbnail(capture.mediaURL)
-        }
+        let url = capture.url
+        let manifest = capture.manifest
+        let image = await Task.detached(priority: .utility) { () -> UIImage? in
+            guard let reader = try? CaptureArchiveReader(url: url) else { return nil }
+            for role in [CaptureMemberRole.plateImage, .markerImage] {
+                guard let member = reader.member(for: role, in: manifest),
+                      let data = try? reader.readMember(member),
+                      let image = UIImage(data: data) else { continue }
+                return await image.byPreparingThumbnail(ofSize: CGSize(width: 192, height: 144))
+            }
+            return nil
+        }.value
 
-        if let image { images[capture.mediaURL] = image }
+        if let image { images[capture.url] = image }
         return image
     }
 
-    /// Movie length in seconds, or nil for a photo or an unreadable file.
+    /// Movie length in seconds from the movie's pose track, or nil without one.
     func duration(for capture: Capture) async -> Double? {
-        guard capture.kind == .movie else { return nil }
-        if let cached = durations[capture.mediaURL] { return cached }
+        if let cached = durations[capture.url] { return cached }
 
-        let asset = AVURLAsset(url: capture.mediaURL)
-        guard let time = try? await asset.load(.duration) else { return nil }
+        let url = capture.url
+        let manifest = capture.manifest
+        let seconds = await Task.detached(priority: .utility) { () -> Double? in
+            guard let reader = try? CaptureArchiveReader(url: url),
+                  let member = reader.member(for: .moviePose, in: manifest),
+                  let data = try? reader.readMember(member),
+                  let track = try? JSONDecoder().decode(PoseTrack.self, from: data),
+                  let last = track.frames.map(\.timeUs).max() else { return nil }
+            return Double(last) / 1_000_000
+        }.value
 
-        let seconds = CMTimeGetSeconds(time)
-        guard seconds.isFinite, seconds >= 0 else { return nil }
-
-        durations[capture.mediaURL] = seconds
+        if let seconds { durations[capture.url] = seconds }
         return seconds
-    }
-
-    private static func photoThumbnail(_ url: URL) async -> UIImage? {
-        guard let image = UIImage(contentsOfFile: url.path) else { return nil }
-        return await image.byPreparingThumbnail(ofSize: CGSize(width: 192, height: 144))
-    }
-
-    private static func movieThumbnail(_ url: URL) async -> UIImage? {
-        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
-        generator.appliesPreferredTrackTransform = true
-        generator.maximumSize = CGSize(width: 256, height: 256)
-
-        guard let frame = try? await generator.image(at: .zero) else { return nil }
-        return UIImage(cgImage: frame.image)
     }
 }

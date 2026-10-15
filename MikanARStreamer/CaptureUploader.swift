@@ -2,11 +2,6 @@ import Combine
 import Foundation
 
 /// How far along one capture's upload is.
-///
-/// A capture is one row in the list, so it gets one state even though it may put
-/// several files on the wire. `uploading` therefore carries a blended fraction,
-/// each file's share proportional to its size: a take's depth sidecars can
-/// outweigh its movie, so an equal split would stall the bar.
 enum UploadState: Equatable, Sendable {
     case idle
     case queued
@@ -17,19 +12,24 @@ enum UploadState: Equatable, Sendable {
 
 /// Uploads captures to MikanXR's HTTP asset endpoint.
 ///
-/// The editor already accepts an asset over `POST /assets/upload`, so a phone
-/// take reaches a project without a cable or a hand-run `devicectl` copy. One
-/// file goes at a time through a single pump task rather than in parallel: a
-/// take is tens of megabytes over the same Wi-Fi link the live stream uses, and
-/// a sequential queue keeps the progress a row shows honest.
+/// The editor accepts an asset over `POST /assets/upload`, so a capture reaches
+/// a project without a cable or a hand-run `devicectl` copy. A capture is one
+/// file, so a row is one transfer. One goes at a time through a single pump
+/// task rather than in parallel: a take is tens or hundreds of megabytes over
+/// the same Wi-Fi link the live stream uses, and a sequential queue keeps the
+/// progress a row shows honest. The file is streamed from disk, and the editor
+/// streams it to disk at its end, so neither side holds it in memory.
 ///
-/// Deliberately free of SwiftUI, UIKit and AVFoundation so the URL building and
-/// folder mapping can be unit tested on the simulator.
+/// Deliberately free of SwiftUI, UIKit and AVFoundation so the URL building
+/// can be unit tested on the simulator.
 @MainActor
 final class CaptureUploader: ObservableObject {
 
-    /// One state per capture, keyed by its media URL. Rows read this directly,
-    /// so a capture the uploader has never seen simply has no entry.
+    /// The editor's asset folder every capture lands in.
+    nonisolated static let folderId = "captures"
+
+    /// One state per capture, keyed by its URL. Rows read this directly, so a
+    /// capture the uploader has never seen simply has no entry.
     @Published private(set) var states: [URL: UploadState] = [:]
 
     /// The queue the pump drains, and the pump itself. Both main-actor confined,
@@ -45,17 +45,6 @@ final class CaptureUploader: ObservableObject {
     nonisolated init() {}
 
     // MARK: - Destination
-
-    /// The MikanXR asset folder a capture belongs in. Movies feed a File Video
-    /// Source, photos are consumed as textures by the marker alignment flow. A
-    /// sidecar goes to its media's folder, because the editor finds it by
-    /// looking beside the media.
-    nonisolated static func folderId(for kind: CaptureKind) -> String {
-        switch kind {
-        case .movie: return "movies"
-        case .photo: return "textures"
-        }
-    }
 
     /// The upload endpoint for one file, or nil when the host is empty.
     ///
@@ -90,16 +79,16 @@ final class CaptureUploader: ObservableObject {
         guard !trimmedHost.isEmpty else { return }
 
         for capture in captures {
-            guard !isPending(capture.mediaURL) else { continue }
+            guard !isPending(capture.url) else { continue }
             queue.append(PendingUpload(capture: capture, host: trimmedHost, port: port))
-            states[capture.mediaURL] = .queued
+            states[capture.url] = .queued
         }
 
         startPump()
     }
 
-    private func isPending(_ mediaURL: URL) -> Bool {
-        switch states[mediaURL] {
+    private func isPending(_ url: URL) -> Bool {
+        switch states[url] {
         case .queued, .uploading: return true
         default: return false
         }
@@ -132,60 +121,25 @@ final class CaptureUploader: ObservableObject {
 
     private func send(_ pending: PendingUpload) async {
         let capture = pending.capture
-        let mediaURL = capture.mediaURL
-        let folder = Self.folderId(for: capture.kind)
+        let url = capture.url
+        states[url] = .uploading(0)
 
-        // The media goes first so its stored path is the one reported, and so
-        // a sidecar never lands in a project without the file it describes.
-        let files = [mediaURL] + capture.sidecarURLs
-        let shares = Self.progressShares(for: files)
+        let result = await put(
+            file: url,
+            name: capture.name,
+            pending: pending,
+            progress: { [weak self] fraction in
+                Task { @MainActor in self?.states[url] = .uploading(fraction) }
+            })
 
-        states[mediaURL] = .uploading(0)
-
-        var storedPath = capture.name
-        var completed = 0.0
-        for (index, file) in files.enumerated() {
-            let share = shares[index]
-            let base = completed
-            let result = await put(
-                file: file,
-                name: file.lastPathComponent,
-                folder: folder,
-                pending: pending,
-                progress: { [weak self] fraction in
-                    Task { @MainActor in self?.states[mediaURL] = .uploading(base + fraction * share) }
-                })
-
-            switch result {
-            case .success(let path):
-                if index == 0 { storedPath = path }
-            case .failure(let message):
-                let label = index == 0 ? message : "\(file.lastPathComponent): \(message)"
-                states[mediaURL] = .failed(label)
-                DebugLog.warning("CaptureUploader", "Upload of \(file.lastPathComponent) failed: \(message)")
-                return
-            }
-            completed += share
+        switch result {
+        case .success(let storedPath):
+            states[url] = .done(storedPath: storedPath)
+            DebugLog.info("CaptureUploader", "Uploaded \(capture.name) to \(storedPath)")
+        case .failure(let message):
+            states[url] = .failed(message)
+            DebugLog.warning("CaptureUploader", "Upload of \(capture.name) failed: \(message)")
         }
-
-        finish(mediaURL, storedPath: storedPath, name: capture.name)
-    }
-
-    /// Each file's fraction of the row's progress bar, by size. A file whose
-    /// size cannot be read counts as one byte, so it still gets a sliver.
-    nonisolated static func progressShares(for files: [URL]) -> [Double] {
-        let sizes = files.map { url -> Double in
-            let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
-            let bytes = (attributes?[.size] as? NSNumber)?.doubleValue ?? 0
-            return max(bytes, 1)
-        }
-        let total = sizes.reduce(0, +)
-        return sizes.map { $0 / total }
-    }
-
-    private func finish(_ mediaURL: URL, storedPath: String, name: String) {
-        states[mediaURL] = .done(storedPath: storedPath)
-        DebugLog.info("CaptureUploader", "Uploaded \(name) to \(storedPath)")
     }
 
     /// POST one file's bytes. Returns the editor's `storedPath` on success, or a
@@ -193,17 +147,18 @@ final class CaptureUploader: ObservableObject {
     private func put(
         file: URL,
         name: String,
-        folder: String,
         pending: PendingUpload,
         progress: @escaping @Sendable (Double) -> Void
     ) async -> TransferOutcome {
-        guard let url = Self.uploadURL(host: pending.host, port: pending.port, folder: folder, name: name) else {
+        guard let url = Self.uploadURL(host: pending.host, port: pending.port, folder: Self.folderId, name: name) else {
             return .failure("invalid upload address")
         }
 
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        request.timeoutInterval = 120
+        // Minutes rather than seconds: a LiDAR take is hundreds of megabytes
+        // over Wi-Fi, and the editor paces the transfer by an idle timeout
+        request.timeoutInterval = 600
         request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
 
         do {

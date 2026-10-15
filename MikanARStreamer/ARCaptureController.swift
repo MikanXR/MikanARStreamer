@@ -79,6 +79,15 @@ final class ARCaptureController: NSObject, ARSessionDelegate, @unchecked Sendabl
     /// Called on ARKit's internal capture thread — do not block.
     var onFrameCaptured: (CapturedFrame) -> Void = { _ in }
 
+    /// Called with every frame's camera pose and whether tracking is limited,
+    /// ahead of the frame-rate gate, so a watcher sees the camera as often as
+    /// ARKit does. Called on ARKit's capture thread. Set from the main thread
+    /// and read per frame, so it lives behind the lock.
+    var onPoseObserved: (@Sendable (simd_float4x4, Bool) -> Void)? {
+        get { stateLock.withLock { _onPoseObserved } }
+        set { stateLock.withLock { _onPoseObserved = newValue } }
+    }
+
     /// Target frames-per-second for emission throttling.
     /// Changes take effect immediately without restarting the session.
     var targetFPS: Double {
@@ -147,6 +156,7 @@ final class ARCaptureController: NSObject, ARSessionDelegate, @unchecked Sendabl
     private var _targetFPS: Double = 30
     private var emitInterval: Double = 1.0 / 30
     private var _sceneDepthEnabled = false
+    private var _onPoseObserved: (@Sendable (simd_float4x4, Bool) -> Void)?
     // OSAllocatedUnfairLock rather than a bare os_unfair_lock stored property:
     // os_unfair_lock_lock(&property) relies on inout-to-pointer conversion, which
     // is not guaranteed to yield the property's own address, so the lock taken can
@@ -186,7 +196,19 @@ final class ARCaptureController: NSObject, ARSessionDelegate, @unchecked Sendabl
         let now = CACurrentMediaTime()
         let elapsed = now - lastEmitTime
 
-        let (interval, wantsDepth) = stateLock.withLock { (emitInterval, _sceneDepthEnabled) }
+        let (interval, wantsDepth, poseObserver) = stateLock.withLock {
+            (emitInterval, _sceneDepthEnabled, _onPoseObserved)
+        }
+
+        if let poseObserver {
+            let limited: Bool
+            if case .normal = frame.camera.trackingState {
+                limited = false
+            } else {
+                limited = true
+            }
+            poseObserver(frame.camera.transform, limited)
+        }
 
         // ARKit delivers on the capture format's own cadence, and selectVideoFormat
         // already pins the slowest format that meets the target - so the delivery

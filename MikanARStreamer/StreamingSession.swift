@@ -114,8 +114,8 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     /// What the movie recorder is doing. Main thread only, like `connectionStatus`.
     @Published public var recordingState: RecordingState = .idle
 
-    /// File name of the last photo or movie written, for the capture screen to
-    /// confirm a capture landed. Main thread only.
+    /// File name of the last capture packed, for the capture screen to confirm
+    /// a take landed. Main thread only.
     @Published public var lastCaptureName: String?
 
     // MARK: - Uploading
@@ -125,19 +125,20 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     /// command share one queue, and so a transfer survives the sheet closing.
     let uploader = CaptureUploader()
 
-    // MARK: - Recording and photo capture
+    // MARK: - Guided capture
 
-    /// Writes movies to the Documents directory. Owned for the app's lifetime
-    /// like the encoder; only one recording runs at a time.
+    /// Drives the guided capture flows over this session's photo and movie
+    /// primitives. Owned here for the same reason as the uploader: the capture
+    /// screen and the `flow` command share it. Lazy because it keeps a back
+    /// reference to this session.
+    private(set) lazy var flowSession = CaptureFlowSession(session: self)
+
+    /// Asks the editor whether the stream is aligned, for stream mode's prompt.
+    let alignmentPoller = AlignmentStatusPoller()
+
+    /// Writes the flow's movies. Owned for the app's lifetime like the
+    /// encoder; only one recording runs at a time.
     private let movieRecorder = MovieRecorder()
-
-    /// The most recent main take of this app run, which a marker capture pairs
-    /// its name with. Main thread only.
-    private var lastTakeName: String?
-    /// The take being recorded, and whether it is the marker reference for the
-    /// previous take. Main thread only.
-    private var recordingTakeName: String?
-    private var recordingIsMarker = false
 
     // MARK: - Internal components
 
@@ -300,9 +301,9 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
             return self.debugStatsLines()
         }
 
-        // The capture modes, so an editor-side script can record a take or
-        // snap a marker reference without a hand on the phone. The mode itself
-        // lives in UserDefaults, which is what the capture screen binds to.
+        // The capture modes, so an editor-side script can drive a capture
+        // without a hand on the phone. The mode itself lives in UserDefaults,
+        // which is what the capture screen binds to.
         DebugChannel.shared.registerCommand("mode") { argument in
             if argument.isEmpty {
                 let stored = UserDefaults.standard.string(forKey: SettingsKey.captureMode) ?? ""
@@ -310,93 +311,69 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
                 return ["mode \(current.rawValue)"]
             }
             guard let mode = CaptureMode(rawValue: argument) else {
-                return ["usage: mode [photo|video|stream]"]
+                let names = CaptureMode.allCases.map(\.rawValue).joined(separator: "|")
+                return ["usage: mode [\(names)]"]
             }
             UserDefaults.standard.set(mode.rawValue, forKey: SettingsKey.captureMode)
             return ["mode \(mode.rawValue)"]
         }
 
-        DebugChannel.shared.registerCommand("capture") { [weak self] argument in
-            guard let self else { return ["session released"] }
-            let marker = argument == "marker"
-            guard argument.isEmpty || marker else { return ["usage: capture [marker]"] }
-
-            return Self.runOnMain(timeout: 5) { finish in
-                self.capturePhoto(marker: marker) { result in
-                    switch result {
-                    case .success(let photo):
-                        finish([
-                            "path \(CaptureStore.relativePath(photo.imageURL))",
-                            "poseTrack \(CaptureStore.relativePath(photo.poseTrackURL))",
-                            "width \(photo.width)",
-                            "height \(photo.height)",
-                            "bytes \(photo.bytes)"
-                        ])
-                    case .failure(let error):
-                        finish(["error \(error.localizedDescription)"])
-                    }
-                }
-            }
-        }
-
-        DebugChannel.shared.registerCommand("record") { [weak self] argument in
+        // The guided flows, step by step, the way the capture screen's primary
+        // button walks them. `flow advance` answers once the step's shot is on
+        // disk, and once the archive is when the step was the last, so a script
+        // can chain the steps without polling. The reply is the flow's state,
+        // where `step none` after the last advance means the archive is written
+        // and `lastCapture` names it.
+        DebugChannel.shared.registerCommand("flow") { [weak self] argument in
             guard let self else { return ["session released"] }
             let words = argument.split(separator: " ").map(String.init)
+            let kinds = CaptureArchiveKind.allCases.map(\.rawValue).joined(separator: "|")
+            let usage = ["usage: flow [state|start <\(kinds)>|advance|cancel]"]
+
             switch words.first ?? "" {
-            case "":
+            case "", "state":
+                guard words.count <= 1 else { return usage }
                 return Self.runOnMain(timeout: 2) { finish in
-                    if case .recording = self.recordingState {
-                        finish([
-                            "recording \(self.recordingTakeName ?? "")",
-                            "depth \(self.captureController.isSceneDepthActive ? "on" : "off")"
-                        ])
-                    } else {
-                        finish(["recording none"])
-                    }
+                    finish(self.debugFlowLines())
                 }
+
             case "start":
-                let marker = words.count > 1 && words[1] == "marker"
-                guard words.count == 1 || marker else { return ["usage: record start [marker]"] }
+                guard words.count == 2, let kind = CaptureArchiveKind(rawValue: words[1]) else {
+                    return ["usage: flow start <\(kinds)>"]
+                }
                 return Self.runOnMain(timeout: 5) { finish in
                     let settings = Self.storedRecordingSettings()
-                    if self.startRecording(bitrate: settings.bitrate, fps: settings.fps, marker: marker) {
-                        finish([
-                            "recording \(self.recordingTakeName ?? "")",
-                            "depth \(self.captureController.isSceneDepthActive ? "on" : "off")"
-                        ])
+                    if self.flowSession.start(kind: kind, bitrate: settings.bitrate, fps: settings.fps) {
+                        finish(self.debugFlowLines())
                     } else {
-                        finish(["error could not start recording"])
+                        finish(["error could not start the flow"] + self.debugFlowLines())
                     }
                 }
-            case "stop":
-                return Self.runOnMain(timeout: 15) { finish in
-                    self.stopRecording { result in
-                        switch result {
-                        case .success(let recording):
-                            var lines = [
-                                "path \(CaptureStore.relativePath(recording.movieURL))",
-                                "poseTrack \(CaptureStore.relativePath(recording.poseTrackURL))",
-                                "framesWritten \(recording.framesWritten)",
-                                "framesDropped \(recording.framesDropped)",
-                                "durationSeconds \(String(format: "%.3f", recording.duration))"
-                            ]
-                            if let depth = recording.depthTrack {
-                                lines += [
-                                    "depthTrack \(CaptureStore.relativePath(depth.depthURL))",
-                                    "confidenceTrack \(CaptureStore.relativePath(depth.confidenceURL))",
-                                    "depthSize \(depth.width)x\(depth.height)",
-                                    "depthFramesWritten \(depth.framesWritten)",
-                                    "depthFramesMissing \(depth.framesMissing)"
-                                ]
-                            }
-                            finish(lines)
+
+            case "advance":
+                guard words.count == 1 else { return usage }
+                return Self.runOnMain(timeout: 30) { finish in
+                    let accepted = self.flowSession.advance { outcome in
+                        switch outcome {
+                        case .success:
+                            finish(self.debugFlowLines())
                         case .failure(let error):
-                            finish(["error \(error.localizedDescription)"])
+                            finish(["error \(error.localizedDescription)"] + self.debugFlowLines())
                         }
                     }
+                    if !accepted {
+                        finish(["error nothing to advance"] + self.debugFlowLines())
+                    }
                 }
+
+            case "cancel":
+                guard words.count == 1 else { return usage }
+                return Self.runOnMain(timeout: 5) { finish in
+                    finish(self.flowSession.cancel() ? ["cancelled"] : ["error no flow running"])
+                }
+
             default:
-                return ["usage: record [start [marker]|stop]"]
+                return usage
             }
         }
 
@@ -417,9 +394,8 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
                 guard !captures.isEmpty else { return ["none"] }
                 return captures.map { capture in
                     "\(capture.name) \(capture.kind.rawValue) \(capture.byteCount) "
-                        + "\(capture.sidecarURL == nil ? "-" : "sidecar") "
-                        + "\(capture.isMarker ? "marker" : "-") "
-                        + "\(capture.hasDepth ? "depth" : "-")"
+                        + "\(capture.hasDepth ? "depth" : "-") "
+                        + "\(capture.isInterrupted ? "interrupted" : "-")"
                 }
 
             case "upload":
@@ -451,6 +427,24 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
                 return usage
             }
         }
+    }
+
+    /// The flow's state as flat lines, for `flow`.
+    @MainActor
+    private func debugFlowLines() -> [String] {
+        let state = flowSession.state
+        var lines = [
+            "kind \(state.kind?.rawValue ?? "none")",
+            "step \(state.step?.rawValue ?? "none")",
+            "busy \(state.isBusy)",
+            "interrupted \(state.interrupted)",
+            "depth \(captureController.isSceneDepthActive ? "on" : "off")",
+            "lastCapture \(lastCaptureName ?? "none")"
+        ]
+        if let notice = state.notice {
+            lines.append("notice \(notice)")
+        }
+        return lines
     }
 
     /// Where a command-driven upload goes: the same host the stream and the
@@ -503,14 +497,26 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         var value: [String] = ["error capture produced no result"]
     }
 
-    // MARK: - Recording
+    // MARK: - Recording and photo capture
 
-    /// Record captured frames to a movie in the Documents directory, with the
-    /// pose track beside it. Streaming and recording are exclusive consumers of
-    /// the capture frames, so an active stream is stopped first. `marker` names
-    /// the file as the marker reference for the most recent main take.
+    /// The ARKit world origin every capture of this app run is recorded in.
+    public var captureSessionId: String { captureController.sessionId }
+
+    /// Whether this device can record the LiDAR depth track.
+    public var supportsSceneDepth: Bool { ARCaptureController.supportsSceneDepth }
+
+    /// Watch every camera pose ARKit delivers, ahead of the frame-rate gate,
+    /// with whether tracking is limited. Called on ARKit's thread. The flow's
+    /// motion detector is the consumer; nil stops watching.
+    func setPoseObserver(_ observer: (@Sendable (simd_float4x4, Bool) -> Void)?) {
+        captureController.onPoseObserved = observer
+    }
+
+    /// Record captured frames to `url`, with the pose track and, when asked,
+    /// the depth tracks beside it. Streaming and recording are exclusive
+    /// consumers of the capture frames, so an active stream is stopped first.
     @discardableResult
-    func startRecording(bitrate: Int, fps: Int, marker: Bool) -> Bool {
+    func startRecording(to url: URL, sessionId: String, bitrate: Int, fps: Int, recordDepth: Bool) -> Bool {
         guard case .idle = recordingState else { return false }
 
         if _running {
@@ -523,12 +529,10 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         // costs power, and streaming has no use for it.
         currentTargetFPS = fps
         captureController.targetFPS = Double(fps)
-        captureController.sceneDepthEnabled = !marker
+        captureController.sceneDepthEnabled = recordDepth
         _capturing = true
         captureController.start()
 
-        let takeName = marker ? markerTakeName() : CaptureStore.makeTakeName()
-        let url = CaptureStore.mediaURL(name: takeName, ext: "mp4")
         let resolution = captureController.imageResolution
         do {
             try movieRecorder.start(
@@ -537,18 +541,16 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
                 height: Int(resolution.height),
                 fps: fps,
                 bitrate: bitrate,
-                sessionId: captureController.sessionId,
+                sessionId: sessionId,
                 recordDepth: captureController.isSceneDepthActive
             )
         } catch {
             captureController.sceneDepthEnabled = false
             captureController.start()
-            print("[StreamingSession] Could not start recording: \(error.localizedDescription)")
+            DebugLog.warning("StreamingSession", "Could not start recording: \(error.localizedDescription)")
             return false
         }
 
-        recordingTakeName = takeName
-        recordingIsMarker = marker
         captureController.onFrameCaptured = { [weak self] frame in
             self?.movieRecorder.append(frame)
         }
@@ -558,7 +560,7 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     }
 
     /// Finish the recording. The completion runs on the main actor once the
-    /// file and its pose track are on disk.
+    /// file and its tracks are on disk.
     func stopRecording(
         completion: (@MainActor @Sendable (Result<MovieRecordingResult, Error>) -> Void)? = nil
     ) {
@@ -571,13 +573,10 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         recordingState = .finishing
         CaptureSounds.play(.recordStop)
 
-        let takeName = recordingTakeName
-        let isMarker = recordingIsMarker
         movieRecorder.finish { [weak self] result in
             Task { @MainActor in
                 guard let self else { return }
                 self.recordingState = .idle
-                self.recordingTakeName = nil
                 // Hand the LiDAR back now that the take is on disk. The
                 // re-run keeps the tracking map, so the next take's poses
                 // share this one's world origin.
@@ -587,21 +586,16 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
                         self.captureController.start()
                     }
                 }
-                if case .success(let recording) = result {
-                    self.lastCaptureName = recording.movieURL.lastPathComponent
-                    if !isMarker, let takeName {
-                        self.lastTakeName = takeName
-                    }
-                }
                 completion?(result)
             }
         }
     }
 
-    /// Write the next captured frame as a JPEG with a one-frame pose track. The
-    /// completion runs on the main actor.
+    /// Write the next captured frame as a JPEG at `url` with a one-frame pose
+    /// track beside it. The completion runs on the main actor.
     func capturePhoto(
-        marker: Bool,
+        to url: URL,
+        sessionId: String,
         completion: @escaping @MainActor @Sendable (Result<PhotoCaptureResult, Error>) -> Void
     ) {
         guard case .idle = recordingState else {
@@ -613,10 +607,6 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
             stop()
         }
         startCapture()
-
-        let takeName = marker ? markerTakeName() : CaptureStore.makeTakeName()
-        let url = CaptureStore.mediaURL(name: takeName, ext: "jpg")
-        let sessionId = captureController.sessionId
 
         // The first frame wins; later ones are ignored until the consumer is
         // re-pointed, which happens on the main actor after the write
@@ -636,22 +626,10 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
                 let result = Result { try PhotoCapture.write(frame, to: url, sessionId: sessionId) }
                 Task { @MainActor in
                     self.captureController.onFrameCaptured = { _ in }
-                    if case .success(let photo) = result {
-                        self.lastCaptureName = photo.imageURL.lastPathComponent
-                        if !marker {
-                            self.lastTakeName = takeName
-                        }
-                    }
                     completion(result)
                 }
             }
         }
-    }
-
-    /// The marker reference is named after the take it belongs with, or after
-    /// the clock when no main take has been captured yet this run.
-    private func markerTakeName() -> String {
-        CaptureStore.markerName(for: lastTakeName ?? CaptureStore.makeTakeName())
     }
 
     /// One line per stat, matching the automation server's habit of replying in
@@ -766,8 +744,10 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     /// session that silently delivers nothing.
     public func stopCapture() {
         guard _capturing else { return }
-        // A recording finishes before the camera pauses, so backgrounding the
-        // app leaves a complete file rather than a truncated one
+        // A flow in progress packs its recording or drops its half-taken shots
+        // before the camera pauses, so backgrounding the app leaves a complete
+        // archive or nothing, never a truncated take
+        MainActor.assumeIsolated { flowSession.captureWillStop() }
         if case .recording = recordingState {
             stopRecording()
         }
