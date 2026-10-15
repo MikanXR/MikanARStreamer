@@ -16,6 +16,11 @@ import UIKit
 /// rather than `EditButton`. `EditButton` reads the edit-mode binding from the
 /// environment, and inside a sheet's navigation stack that binding did not reach
 /// it on device, which left the button doing nothing.
+///
+/// A row's thumbnail opens the capture full screen (``CapturePreviewView``),
+/// except while that capture's upload is queued or in flight: the two are both
+/// reads of the one file and would coexist, but the transfer is left alone
+/// rather than shared.
 struct CapturesView: View {
     @ObservedObject var uploader: CaptureUploader
 
@@ -34,6 +39,8 @@ struct CapturesView: View {
     /// What the confirmation dialog is about to delete.
     @State private var pendingDeletion: [Capture] = []
     @State private var confirmingDelete = false
+    /// The capture shown full screen.
+    @State private var previewing: Capture?
 
     var body: some View {
         NavigationStack {
@@ -96,6 +103,9 @@ struct CapturesView: View {
             }
             .onAppear { reload() }
         }
+        .fullScreenCover(item: $previewing) { capture in
+            CapturePreviewView(capture: capture, onDismiss: { previewing = nil })
+        }
     }
 
     // MARK: - List
@@ -109,7 +119,8 @@ struct CapturesView: View {
                         state: uploader.states[capture.url] ?? .idle,
                         cache: cache,
                         showsUploadButton: !isSelecting,
-                        onUpload: { uploader.upload([capture], host: host, port: port) }
+                        onUpload: { uploader.upload([capture], host: host, port: port) },
+                        onPreview: { previewing = capture }
                     )
                     .swipeActions(edge: .trailing) {
                         Button(role: .destructive) {
@@ -182,13 +193,21 @@ private struct CaptureRow: View {
     /// Hidden while selecting, when the row's tap is the selection itself.
     let showsUploadButton: Bool
     let onUpload: () -> Void
+    let onPreview: () -> Void
 
     @State private var thumbnail: UIImage?
     @State private var duration: Double?
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            thumbnailView
+            // The thumbnail is the preview's tap target, but not while the
+            // row's tap is the selection, and not while the file is uploading
+            Button(action: onPreview) {
+                thumbnailView
+            }
+            .buttonStyle(.borderless)
+            .disabled(!showsUploadButton || isInFlight)
+            .accessibilityLabel("Preview \(capture.name)")
 
             VStack(alignment: .leading, spacing: 3) {
                 titleLine

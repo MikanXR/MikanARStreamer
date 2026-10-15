@@ -151,7 +151,7 @@ In Stream mode a prompt asks the operator to point the camera at the origin mark
 
 #### Captures panel
 
-The photo-stack button in the control bar opens **Captures**, a list of every archive on the phone. Each row shows a thumbnail (the plate image, else the marker image), the take name, the kind, when it was shot, its size, a track camera's length, an **Interrupted** badge for a still camera the phone stopped, and a cube icon when the depth members are present. Tap a row's arrow to upload it, swipe it to delete it, or tap **Select** for several at once with **Upload Selected** or **Delete Selected**. Deleting a capture removes the one file.
+The photo-stack button in the control bar opens **Captures**, a list of every archive on the phone. Each row shows a thumbnail (the plate image, else the marker image), the take name, the kind, when it was shot, its size, a track camera's length, an **Interrupted** badge for a still camera the phone stopped, and a cube icon when the depth members are present. Tap the thumbnail to see the capture full screen: the plate image of a still photo, or the movie of a still or track camera playing in place from inside the archive, with a switch at the bottom for the marker image, and a tap anywhere else to come back. The thumbnail is inert while that capture's upload is queued or in flight. Tap a row's arrow to upload it, swipe it to delete it, or tap **Select** for several at once with **Upload Selected** or **Delete Selected**. Deleting a capture removes the one file.
 
 Upload POSTs the archive to MikanXR's HTTP server at `/assets/upload`, one capture per request into the project's `captures` folder, streamed from disk at this end and to disk at the editor's. Set the destination with the **MikanXR HTTP Port** setting (`8090` by default) and the existing host field, and turn on **Allow connections from other machines** in the editor's HTTP Triggers panel, otherwise the server only answers the loopback address.
 
@@ -286,6 +286,7 @@ The iPhone **pushes** UDP to Mikan on a single RTP video stream; pose rides insi
 | `PoseTrack.swift` / `DepthTrack.swift` / `CaptureStore.swift` | The pose track and depth record formats, take naming, and listing the archives in Documents |
 | `LegacyCapturePacker.swift` | Packs the loose takes of an earlier build into archives at launch |
 | `CaptureUploader.swift` / `CapturesView.swift` | Sequential HTTP upload of captures to MikanXR, and the Captures sheet that drives it |
+| `CapturePreviewView.swift` / `ArchiveMemberResourceLoader.swift` | The full-screen capture preview, and the resource loader that plays a movie member from inside its archive |
 | `AlignmentStatusPoller.swift` / `CapturePromptViews.swift` | Stream mode's alignment poll, and the flow and alignment prompts over the video |
 | `CaptureSounds.swift` | Shutter and record start/stop system sounds |
 | `SettingsView.swift` / `AppSettings.swift` | Configuration UI + persistence |
