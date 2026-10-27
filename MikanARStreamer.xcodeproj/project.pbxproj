@@ -83,6 +83,14 @@
 		A100016A /* ArchiveMemberResourceLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000053 /* ArchiveMemberResourceLoader.swift */; };
 		A100016B /* CapturePreviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000054 /* CapturePreviewView.swift */; };
 		A100016C /* MikanDiscoveryTXT.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000055 /* MikanDiscoveryTXT.swift */; };
+		A1000170 /* MikanRpc.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000058 /* MikanRpc.swift */; };
+		A1000171 /* MikanRpc.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000058 /* MikanRpc.swift */; };
+		A1000172 /* MikanAPITypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000059 /* MikanAPITypes.swift */; };
+		A1000173 /* MikanAPITypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000059 /* MikanAPITypes.swift */; };
+		A1000174 /* MikanClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100005A /* MikanClient.swift */; };
+		A1000175 /* MikanClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100005A /* MikanClient.swift */; };
+		A1000178 /* MikanRpcTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100005C /* MikanRpcTests.swift */; };
+		A1000179 /* MikanAPITypesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100005D /* MikanAPITypesTests.swift */; };
 		A100016D /* MikanDiscoveryTXT.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000055 /* MikanDiscoveryTXT.swift */; };
 		A100016E /* MikanDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000056 /* MikanDiscovery.swift */; };
 		A100016F /* MikanDiscoveryTXTTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000057 /* MikanDiscoveryTXTTests.swift */; };
@@ -151,6 +159,11 @@
 		A1000053 /* ArchiveMemberResourceLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchiveMemberResourceLoader.swift; sourceTree = "<group>"; };
 		A1000054 /* CapturePreviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapturePreviewView.swift; sourceTree = "<group>"; };
 		A1000055 /* MikanDiscoveryTXT.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MikanDiscoveryTXT.swift; sourceTree = "<group>"; };
+		A1000058 /* MikanRpc.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MikanRpc.swift; sourceTree = "<group>"; };
+		A1000059 /* MikanAPITypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MikanAPITypes.swift; sourceTree = "<group>"; };
+		A100005A /* MikanClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MikanClient.swift; sourceTree = "<group>"; };
+		A100005C /* MikanRpcTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MikanRpcTests.swift; sourceTree = "<group>"; };
+		A100005D /* MikanAPITypesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MikanAPITypesTests.swift; sourceTree = "<group>"; };
 		A1000056 /* MikanDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MikanDiscovery.swift; sourceTree = "<group>"; };
 		A1000057 /* MikanDiscoveryTXTTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MikanDiscoveryTXTTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -212,6 +225,9 @@
 				A1000041 /* CapturesView.swift */,
 				A1000042 /* CaptureSounds.swift */,
 				A1000045 /* DepthTrack.swift */,
+				A1000058 /* MikanRpc.swift */,
+				A1000059 /* MikanAPITypes.swift */,
+				A100005A /* MikanClient.swift */,
 				A1000055 /* MikanDiscoveryTXT.swift */,
 				A1000056 /* MikanDiscovery.swift */,
 				A1000053 /* ArchiveMemberResourceLoader.swift */,
@@ -275,6 +291,8 @@
 				A100003F /* MovieRecorderTests.swift */,
 				A1000043 /* CaptureUploaderTests.swift */,
 				A1000046 /* DepthTrackTests.swift */,
+				A100005C /* MikanRpcTests.swift */,
+				A100005D /* MikanAPITypesTests.swift */,
 				A1000057 /* MikanDiscoveryTXTTests.swift */,
 				A100004C /* CaptureArchiveTests.swift */,
 				A100004D /* CaptureFlowTests.swift */,
@@ -386,6 +404,9 @@
 				A1000151 /* CapturesView.swift in Sources */,
 				A1000152 /* CaptureSounds.swift in Sources */,
 				A1000155 /* DepthTrack.swift in Sources */,
+				A1000170 /* MikanRpc.swift in Sources */,
+				A1000172 /* MikanAPITypes.swift in Sources */,
+				A1000174 /* MikanClient.swift in Sources */,
 				A100016C /* MikanDiscoveryTXT.swift in Sources */,
 				A100016E /* MikanDiscovery.swift in Sources */,
 				A100016A /* ArchiveMemberResourceLoader.swift in Sources */,
@@ -435,6 +456,11 @@
 				A100014E /* MovieRecorderTests.swift in Sources */,
 				A1000153 /* CaptureUploaderTests.swift in Sources */,
 				A1000157 /* DepthTrackTests.swift in Sources */,
+				A1000171 /* MikanRpc.swift in Sources */,
+				A1000173 /* MikanAPITypes.swift in Sources */,
+				A1000175 /* MikanClient.swift in Sources */,
+				A1000178 /* MikanRpcTests.swift in Sources */,
+				A1000179 /* MikanAPITypesTests.swift in Sources */,
 				A100016D /* MikanDiscoveryTXT.swift in Sources */,
 				A100016F /* MikanDiscoveryTXTTests.swift in Sources */,
 				A1000159 /* CaptureArchive.swift in Sources */,

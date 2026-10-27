@@ -19,6 +19,7 @@ MikanARStreamer turns an iPhone into a real-time capture source for MikanXR mixe
 - **Hardware H.264 video** — ARKit color frames encoded via `VideoToolbox` (`VTCompressionSession`, real-time, no B-frames) and packetized as RFC 6184 RTP.
 - **Frame-exact pose, embedded in the video stream** — camera-to-world transform + intrinsics serialized directly into each RTP packet's own header extension, bypassing composite-time tracking sampling on the Mikan side with no separate pose channel.
 - **In-app configuration** — host, base port, bitrate preset, target FPS, persisted across launches.
+- **A client of the editor** — the app connects to MikanXR's client API websocket as `Mikan-1` (JSON-RPC 2.0) whenever it knows the editor's host, introduces itself with `InitClientRequest`, and follows the editor's alignment of its stream through a request and an event rather than polling.
 - **Live telemetry overlay** — measured FPS, video bitrate, dropped-frame and send-error counters (sampled at ~2 Hz).
 - **Lifecycle-aware** — stops cleanly on backgrounding, manages the idle timer, and gracefully handles missing camera permission or non-LiDAR devices.
 - **Standalone test receiver** — a dependency-free Python tool validates the full output without a running Mikan instance.
@@ -107,7 +108,8 @@ Set these on the app's **Settings** screen; they persist across launches and can
 | Target FPS | `settings.fps` | `30` | 15 / 30 / 60, also the recording rate |
 | Capture mode | `settings.captureMode` | `stream` | `photo` / `video` / `stream` |
 | MikanXR HTTP port | `settings.uploadPort` | `8090` | Port of MikanXR's HTTP server, used by the Captures panel |
-| Find MikanXR automatically | `settings.autoDiscover` | on | Finds the editor through Bonjour (`_mikanxr._tcp`) at launch and on return to the foreground, and fills the host, base port and HTTP port. The manual fields are disabled while on |
+| MikanXR API port | `settings.websocketPort` | `8080` | Port of MikanXR's client API websocket, which the app connects to as a client |
+| Find MikanXR automatically | `settings.autoDiscover` | on | Finds the editor through Bonjour (`_mikanxr._tcp`) at launch and on return to the foreground, and fills the host, base port, HTTP port and API port from the service's SRV record and its `arkit` and `ws` TXT keys. The manual fields are disabled while on |
 
 ### Build-time configuration
 
@@ -266,7 +268,7 @@ The iPhone **pushes** UDP to Mikan on a single RTP video stream; pose rides insi
 | UI | SwiftUI |
 | Capture | ARKit (`ARWorldTrackingConfiguration`) |
 | Video encode | AVFoundation / VideoToolbox (`VTCompressionSession`) |
-| Networking | Network.framework (`NWConnection`, UDP) |
+| Networking | Network.framework (`NWConnection`, UDP for video, websocket for the editor's client API) |
 | Dev tooling | Python 3 (stdlib), optional FFmpeg |
 
 **No third-party Swift package or CocoaPods/Carthage dependencies** — the app builds entirely against the Apple SDKs.

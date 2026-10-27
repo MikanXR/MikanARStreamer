@@ -8,6 +8,16 @@ enum MikanDiscoveryTXT {
     /// TXT key listing the editor's ARKit base ports, comma-separated.
     static let arkitKey = "arkit"
 
+    /// TXT key holding the editor's client API websocket port.
+    static let websocketKey = "ws"
+
+    /// The websocket port in a `ws` value, or nil when the value is missing or not a usable port.
+    nonisolated static func websocketPort(from value: String?) -> Int? {
+        guard let value, let port = Int(value.trimmingCharacters(in: .whitespaces)),
+              (1...65535).contains(port) else { return nil }
+        return port
+    }
+
     /// The lowest base port in a comma-separated `arkit` value, or nil when
     /// the value is missing or holds no usable port. Blank, non-numeric and
     /// out-of-range entries are skipped.

@@ -13,6 +13,16 @@ final class MikanDiscoveryTXTTests: XCTestCase {
         XCTAssertNil(MikanDiscoveryTXT.lowestBasePort(from: " , ,"))
     }
 
+    func testWebsocketPort() {
+        XCTAssertEqual(MikanDiscoveryTXT.websocketPort(from: "8080"), 8080)
+        XCTAssertEqual(MikanDiscoveryTXT.websocketPort(from: " 9090 "), 9090)
+        XCTAssertNil(MikanDiscoveryTXT.websocketPort(from: nil))
+        XCTAssertNil(MikanDiscoveryTXT.websocketPort(from: ""))
+        XCTAssertNil(MikanDiscoveryTXT.websocketPort(from: "0"))
+        XCTAssertNil(MikanDiscoveryTXT.websocketPort(from: "70000"))
+        XCTAssertNil(MikanDiscoveryTXT.websocketPort(from: "abc"))
+    }
+
     func testGarbageEntriesAreSkipped() {
         XCTAssertEqual(MikanDiscoveryTXT.lowestBasePort(from: "abc,,27020, 27018 ,0,70000,-5"), 27018)
         XCTAssertNil(MikanDiscoveryTXT.lowestBasePort(from: "abc,0,65536"))

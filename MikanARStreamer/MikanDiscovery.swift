@@ -93,8 +93,10 @@ final class MikanDiscovery: ObservableObject {
         tried.insert(Self.name(of: result))
 
         var basePort: Int?
+        var websocketPort: Int?
         if case .bonjour(let txt) = result.metadata {
             basePort = MikanDiscoveryTXT.lowestBasePort(from: txt[MikanDiscoveryTXT.arkitKey])
+            websocketPort = MikanDiscoveryTXT.websocketPort(from: txt[MikanDiscoveryTXT.websocketKey])
         }
 
         let parameters = NWParameters.tcp
@@ -112,7 +114,7 @@ final class MikanDiscovery: ObservableObject {
                 switch state {
                 case .ready:
                     let remote = connection.currentPath?.remoteEndpoint
-                    self.resolved(result: result, remote: remote, basePort: basePort)
+                    self.resolved(result: result, remote: remote, basePort: basePort, websocketPort: websocketPort)
                 case .failed:
                     self.resolutionFailed()
                 default:
@@ -130,7 +132,7 @@ final class MikanDiscovery: ObservableObject {
         }
     }
 
-    private func resolved(result: NWBrowser.Result, remote: NWEndpoint?, basePort: Int?) {
+    private func resolved(result: NWBrowser.Result, remote: NWEndpoint?, basePort: Int?, websocketPort: Int?) {
         cancelResolving()
         guard case .hostPort(let host, let port) = remote, case .ipv4(let address) = host else {
             resolveNext()
@@ -144,6 +146,7 @@ final class MikanDiscovery: ObservableObject {
         defaults.set(hostString, forKey: SettingsKey.host)
         defaults.set(httpPort, forKey: SettingsKey.uploadPort)
         if let basePort { defaults.set(basePort, forKey: SettingsKey.basePort) }
+        if let websocketPort { defaults.set(websocketPort, forKey: SettingsKey.websocketPort) }
 
         browser?.cancel()
         browser = nil

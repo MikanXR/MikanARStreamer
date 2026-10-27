@@ -82,6 +82,8 @@ enum SettingsKey {
     static let uploadPort = "settings.uploadPort"
     /// Whether the app finds MikanXR through Bonjour instead of using the typed address.
     static let autoDiscover = "settings.autoDiscover"
+    /// Port of MikanXR's client API websocket, which the app connects to as a client.
+    static let websocketPort = "settings.websocketPort"
 }
 
 // MARK: - Defaults
@@ -101,6 +103,8 @@ enum SettingsDefault {
     /// Matches MikanXR's HTTP server default port.
     static let uploadPort = 8090
     static let autoDiscover = true
+    /// Matches MikanXR's websocket API default port.
+    static let websocketPort = 8080
 }
 
 // MARK: - Settings snapshot → StreamingConfig
