@@ -9,7 +9,9 @@ import UIKit
 struct VideoView: View {
     @ObservedObject var session: StreamingSession
     @ObservedObject var flow: CaptureFlowSession
-    @ObservedObject var poller: AlignmentStatusPoller
+    @ObservedObject var monitor: AlignmentMonitor
+
+    @EnvironmentObject private var appState: AppState
 
     @AppStorage(SettingsKey.host) private var host: String = SettingsDefault.host
     @AppStorage(SettingsKey.basePort) private var basePort: Int = SettingsDefault.basePort
@@ -113,6 +115,7 @@ struct VideoView: View {
             // streaming. Its listener is off by default, so this usually just
             // retries quietly in the background and costs nothing.
             session.connectDebugChannel(host: host)
+            appState.connectEditorClient(host: host)
             startPreview()
 
             // Autostart deliberately runs even when settings have never been
@@ -138,13 +141,14 @@ struct VideoView: View {
             // way the stream ends: a tap, a failure, or the app backgrounding
             switch status {
             case .connecting, .ready: break
-            case .stopped, .failed: poller.stop()
+            case .stopped, .failed: monitor.stop()
             }
         }
         .onChange(of: host) { newValue in
             // Follow the editor when it moves, rather than staying pointed at
             // the old address until the connection happens to drop.
             session.connectDebugChannel(host: newValue)
+            appState.connectEditorClient(host: newValue)
         }
         .onChange(of: fps) { newValue in
             // ARKit pins a capture format when the session runs, so a rate change
@@ -220,8 +224,8 @@ struct VideoView: View {
     @ViewBuilder
     private var prompt: some View {
         if captureMode == .stream {
-            if poller.showsPrompt {
-                AlignmentPromptView(state: poller.state, onDismiss: { poller.dismissed = true })
+            if monitor.showsPrompt {
+                AlignmentPromptView(state: monitor.state, onDismiss: { monitor.dismissed = true })
             }
         } else if flow.state.isActive || flow.state.notice != nil {
             CaptureFlowPromptView(
@@ -325,7 +329,7 @@ struct VideoView: View {
 
         let settings = AppSettings(host: host, basePort: basePort, bitrate: bitrate, fps: fps)
         session.start(config: settings.streamingConfig)
-        poller.start(host: host, port: uploadPort, basePort: basePort)
+        monitor.start(basePort: basePort)
     }
 
     private func openAppSettings() {

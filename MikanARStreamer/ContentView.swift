@@ -5,7 +5,7 @@ struct ContentView: View {
 
     var body: some View {
         let session = appState.streamingSession
-        VideoView(session: session, flow: session.flowSession, poller: session.alignmentPoller)
+        VideoView(session: session, flow: session.flowSession, monitor: appState.alignmentMonitor)
     }
 }
 

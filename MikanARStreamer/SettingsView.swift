@@ -23,6 +23,7 @@ struct SettingsView: View {
     @AppStorage(SettingsKey.host) private var host: String = SettingsDefault.host
     @AppStorage(SettingsKey.basePort) private var basePort: Int = SettingsDefault.basePort
     @AppStorage(SettingsKey.uploadPort) private var uploadPort: Int = SettingsDefault.uploadPort
+    @AppStorage(SettingsKey.websocketPort) private var websocketPort: Int = SettingsDefault.websocketPort
     @AppStorage(SettingsKey.autoDiscover) private var autoDiscover: Bool = SettingsDefault.autoDiscover
     @AppStorage(SettingsKey.bitrate) private var bitrate: BitratePreset = SettingsDefault.bitrate
     @AppStorage(SettingsKey.fps) private var fps: TargetFPS = SettingsDefault.fps
@@ -111,6 +112,18 @@ struct SettingsView: View {
                 }
             }
             .disabled(autoDiscover)
+
+            Stepper(value: $websocketPort, in: 1...65535) {
+                HStack {
+                    Text("MikanXR API Port")
+                    Spacer()
+                    Text("\(websocketPort)").foregroundStyle(.secondary)
+                }
+            }
+            .disabled(autoDiscover)
+            .onChange(of: websocketPort) { _ in appState.connectEditorClient(host: host) }
+
+            EditorClientStatusLine(client: appState.editorClient)
         }
         .disabled(isActive)
     }
@@ -146,6 +159,26 @@ struct SettingsView: View {
 }
 
 /// One line of discovery progress under the auto-discover toggle.
+/// The editor client's state, under the destination settings.
+private struct EditorClientStatusLine: View {
+    @ObservedObject var client: MikanClient
+
+    var body: some View {
+        Text(text)
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+    }
+
+    private var text: String {
+        switch client.state {
+        case .disconnected: return "Editor API: not connected"
+        case .connecting: return "Editor API: connecting…"
+        case .connected(let serverVersion, _): return "Editor API: connected, server version \(serverVersion)"
+        case .failed(let reason): return "Editor API: \(reason)"
+        }
+    }
+}
+
 private struct DiscoveryStatusLine: View {
     @ObservedObject var discovery: MikanDiscovery
 

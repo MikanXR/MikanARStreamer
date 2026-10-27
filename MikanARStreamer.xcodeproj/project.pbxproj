@@ -71,29 +71,29 @@
 		A100015D /* CameraMotionDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000049 /* CameraMotionDetector.swift */; };
 		A100015E /* LegacyCapturePacker.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100004A /* LegacyCapturePacker.swift */; };
 		A100015F /* LegacyCapturePacker.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100004A /* LegacyCapturePacker.swift */; };
-		A1000160 /* AlignmentStatusPoller.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100004B /* AlignmentStatusPoller.swift */; };
-		A1000161 /* AlignmentStatusPoller.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100004B /* AlignmentStatusPoller.swift */; };
 		A1000162 /* CaptureArchiveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100004C /* CaptureArchiveTests.swift */; };
 		A1000163 /* CaptureFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100004D /* CaptureFlowTests.swift */; };
 		A1000164 /* CameraMotionDetectorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100004E /* CameraMotionDetectorTests.swift */; };
 		A1000165 /* LegacyCapturePackerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100004F /* LegacyCapturePackerTests.swift */; };
-		A1000166 /* AlignmentStatusPollerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000050 /* AlignmentStatusPollerTests.swift */; };
 		A1000167 /* CaptureFlowSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000051 /* CaptureFlowSession.swift */; };
 		A1000169 /* CapturePromptViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000052 /* CapturePromptViews.swift */; };
 		A100016A /* ArchiveMemberResourceLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000053 /* ArchiveMemberResourceLoader.swift */; };
 		A100016B /* CapturePreviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000054 /* CapturePreviewView.swift */; };
 		A100016C /* MikanDiscoveryTXT.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000055 /* MikanDiscoveryTXT.swift */; };
+		A100016D /* MikanDiscoveryTXT.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000055 /* MikanDiscoveryTXT.swift */; };
+		A100016E /* MikanDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000056 /* MikanDiscovery.swift */; };
+		A100016F /* MikanDiscoveryTXTTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000057 /* MikanDiscoveryTXTTests.swift */; };
 		A1000170 /* MikanRpc.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000058 /* MikanRpc.swift */; };
 		A1000171 /* MikanRpc.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000058 /* MikanRpc.swift */; };
 		A1000172 /* MikanAPITypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000059 /* MikanAPITypes.swift */; };
 		A1000173 /* MikanAPITypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000059 /* MikanAPITypes.swift */; };
 		A1000174 /* MikanClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100005A /* MikanClient.swift */; };
 		A1000175 /* MikanClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100005A /* MikanClient.swift */; };
+		A1000176 /* AlignmentMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100005B /* AlignmentMonitor.swift */; };
+		A1000177 /* AlignmentMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100005B /* AlignmentMonitor.swift */; };
 		A1000178 /* MikanRpcTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100005C /* MikanRpcTests.swift */; };
 		A1000179 /* MikanAPITypesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100005D /* MikanAPITypesTests.swift */; };
-		A100016D /* MikanDiscoveryTXT.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000055 /* MikanDiscoveryTXT.swift */; };
-		A100016E /* MikanDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000056 /* MikanDiscovery.swift */; };
-		A100016F /* MikanDiscoveryTXTTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000057 /* MikanDiscoveryTXTTests.swift */; };
+		A100017A /* AlignmentMonitorLogicTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100005E /* AlignmentMonitorLogicTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -148,24 +148,24 @@
 		A1000048 /* CaptureFlow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureFlow.swift; sourceTree = "<group>"; };
 		A1000049 /* CameraMotionDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraMotionDetector.swift; sourceTree = "<group>"; };
 		A100004A /* LegacyCapturePacker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LegacyCapturePacker.swift; sourceTree = "<group>"; };
-		A100004B /* AlignmentStatusPoller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlignmentStatusPoller.swift; sourceTree = "<group>"; };
 		A100004C /* CaptureArchiveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureArchiveTests.swift; sourceTree = "<group>"; };
 		A100004D /* CaptureFlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureFlowTests.swift; sourceTree = "<group>"; };
 		A100004E /* CameraMotionDetectorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraMotionDetectorTests.swift; sourceTree = "<group>"; };
 		A100004F /* LegacyCapturePackerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LegacyCapturePackerTests.swift; sourceTree = "<group>"; };
-		A1000050 /* AlignmentStatusPollerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlignmentStatusPollerTests.swift; sourceTree = "<group>"; };
 		A1000051 /* CaptureFlowSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureFlowSession.swift; sourceTree = "<group>"; };
 		A1000052 /* CapturePromptViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapturePromptViews.swift; sourceTree = "<group>"; };
 		A1000053 /* ArchiveMemberResourceLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchiveMemberResourceLoader.swift; sourceTree = "<group>"; };
 		A1000054 /* CapturePreviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapturePreviewView.swift; sourceTree = "<group>"; };
 		A1000055 /* MikanDiscoveryTXT.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MikanDiscoveryTXT.swift; sourceTree = "<group>"; };
+		A1000056 /* MikanDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MikanDiscovery.swift; sourceTree = "<group>"; };
+		A1000057 /* MikanDiscoveryTXTTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MikanDiscoveryTXTTests.swift; sourceTree = "<group>"; };
 		A1000058 /* MikanRpc.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MikanRpc.swift; sourceTree = "<group>"; };
 		A1000059 /* MikanAPITypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MikanAPITypes.swift; sourceTree = "<group>"; };
 		A100005A /* MikanClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MikanClient.swift; sourceTree = "<group>"; };
+		A100005B /* AlignmentMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlignmentMonitor.swift; sourceTree = "<group>"; };
 		A100005C /* MikanRpcTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MikanRpcTests.swift; sourceTree = "<group>"; };
 		A100005D /* MikanAPITypesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MikanAPITypesTests.swift; sourceTree = "<group>"; };
-		A1000056 /* MikanDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MikanDiscovery.swift; sourceTree = "<group>"; };
-		A1000057 /* MikanDiscoveryTXTTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MikanDiscoveryTXTTests.swift; sourceTree = "<group>"; };
+		A100005E /* AlignmentMonitorLogicTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlignmentMonitorLogicTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -228,6 +228,7 @@
 				A1000058 /* MikanRpc.swift */,
 				A1000059 /* MikanAPITypes.swift */,
 				A100005A /* MikanClient.swift */,
+				A100005B /* AlignmentMonitor.swift */,
 				A1000055 /* MikanDiscoveryTXT.swift */,
 				A1000056 /* MikanDiscovery.swift */,
 				A1000053 /* ArchiveMemberResourceLoader.swift */,
@@ -238,7 +239,6 @@
 				A1000048 /* CaptureFlow.swift */,
 				A1000049 /* CameraMotionDetector.swift */,
 				A100004A /* LegacyCapturePacker.swift */,
-				A100004B /* AlignmentStatusPoller.swift */,
 				A1000003 /* AppState.swift */,
 				A100001B /* AppSettings.swift */,
 				A100001C /* SettingsView.swift */,
@@ -293,12 +293,12 @@
 				A1000046 /* DepthTrackTests.swift */,
 				A100005C /* MikanRpcTests.swift */,
 				A100005D /* MikanAPITypesTests.swift */,
+				A100005E /* AlignmentMonitorLogicTests.swift */,
 				A1000057 /* MikanDiscoveryTXTTests.swift */,
 				A100004C /* CaptureArchiveTests.swift */,
 				A100004D /* CaptureFlowTests.swift */,
 				A100004E /* CameraMotionDetectorTests.swift */,
 				A100004F /* LegacyCapturePackerTests.swift */,
-				A1000050 /* AlignmentStatusPollerTests.swift */,
 			);
 			path = MikanARStreamerTests;
 			sourceTree = "<group>";
@@ -407,6 +407,7 @@
 				A1000170 /* MikanRpc.swift in Sources */,
 				A1000172 /* MikanAPITypes.swift in Sources */,
 				A1000174 /* MikanClient.swift in Sources */,
+				A1000176 /* AlignmentMonitor.swift in Sources */,
 				A100016C /* MikanDiscoveryTXT.swift in Sources */,
 				A100016E /* MikanDiscovery.swift in Sources */,
 				A100016A /* ArchiveMemberResourceLoader.swift in Sources */,
@@ -417,7 +418,6 @@
 				A100015A /* CaptureFlow.swift in Sources */,
 				A100015C /* CameraMotionDetector.swift in Sources */,
 				A100015E /* LegacyCapturePacker.swift in Sources */,
-				A1000160 /* AlignmentStatusPoller.swift in Sources */,
 				A1000103 /* AppState.swift in Sources */,
 				A1000105 /* ARCaptureController.swift in Sources */,
 				A1000123 /* H264Encoder.swift in Sources */,
@@ -459,20 +459,20 @@
 				A1000171 /* MikanRpc.swift in Sources */,
 				A1000173 /* MikanAPITypes.swift in Sources */,
 				A1000175 /* MikanClient.swift in Sources */,
+				A1000177 /* AlignmentMonitor.swift in Sources */,
 				A1000178 /* MikanRpcTests.swift in Sources */,
 				A1000179 /* MikanAPITypesTests.swift in Sources */,
+				A100017A /* AlignmentMonitorLogicTests.swift in Sources */,
 				A100016D /* MikanDiscoveryTXT.swift in Sources */,
 				A100016F /* MikanDiscoveryTXTTests.swift in Sources */,
 				A1000159 /* CaptureArchive.swift in Sources */,
 				A100015B /* CaptureFlow.swift in Sources */,
 				A100015D /* CameraMotionDetector.swift in Sources */,
 				A100015F /* LegacyCapturePacker.swift in Sources */,
-				A1000161 /* AlignmentStatusPoller.swift in Sources */,
 				A1000162 /* CaptureArchiveTests.swift in Sources */,
 				A1000163 /* CaptureFlowTests.swift in Sources */,
 				A1000164 /* CameraMotionDetectorTests.swift in Sources */,
 				A1000165 /* LegacyCapturePackerTests.swift in Sources */,
-				A1000166 /* AlignmentStatusPollerTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

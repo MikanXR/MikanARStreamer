@@ -10,7 +10,26 @@ final class AppState: ObservableObject, @unchecked Sendable {
     /// Bonjour search for the editor, run by ``discoverIfNeeded()``.
     let discovery = MikanDiscovery()
 
+    /// The connection to the editor's client API, kept up whenever a host is known so the
+    /// editor can be asked things whether or not video is streaming.
+    let editorClient = MikanClient()
+
+    /// Follows the stream's alignment through the client, for stream mode's prompt.
+    let alignmentMonitor: AlignmentMonitor
+
     private init() {
+        alignmentMonitor = AlignmentMonitor(client: editorClient)
+
+        // The client as the editor sees it, beside the session's own debug commands
+        let client = editorClient
+        let monitor = alignmentMonitor
+        DebugChannel.shared.registerCommand("client") { argument in
+            guard argument.isEmpty || argument == "status" else { return ["usage: client [status]"] }
+            return DispatchQueue.main.sync {
+                MainActor.assumeIsolated { client.statusLines() + ["alignment \(monitor.state)"] }
+            }
+        }
+
         // Registered here rather than from a view, so the command exists from
         // launch and does not depend on which screen happens to be on.
         ScreenCapture.registerDebugCommand()
@@ -25,6 +44,16 @@ final class AppState: ObservableObject, @unchecked Sendable {
             LegacyCapturePacker.removeStaleWorkingDirectories(in: documents)
             LegacyCapturePacker.packLooseCaptures(in: documents)
         }
+    }
+
+    /// Points the editor client at the host whenever one is known, like the debug
+    /// channel: independent of streaming, and re-pointed when the editor moves.
+    @MainActor
+    func connectEditorClient(host: String) {
+        guard AppSettings.isValidHost(host) else { return }
+        let defaults = UserDefaults.standard
+        let port = defaults.object(forKey: SettingsKey.websocketPort) as? Int ?? SettingsDefault.websocketPort
+        editorClient.connect(host: host, port: port)
     }
 
     /// Starts a Bonjour search when auto-discovery is on and nothing is using

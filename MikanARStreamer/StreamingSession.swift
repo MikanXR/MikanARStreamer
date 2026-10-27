@@ -133,9 +133,6 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     /// reference to this session.
     private(set) lazy var flowSession = CaptureFlowSession(session: self)
 
-    /// Asks the editor whether the stream is aligned, for stream mode's prompt.
-    let alignmentPoller = AlignmentStatusPoller()
-
     /// Writes the flow's movies. Owned for the app's lifetime like the
     /// encoder; only one recording runs at a time.
     private let movieRecorder = MovieRecorder()

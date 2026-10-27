@@ -150,7 +150,7 @@ A capture is audible as well as visible: the shutter click for an image, and the
 
 A Track Camera take also records the LiDAR. For the span of the recording the ARKit session runs with `.sceneDepth` (the raw per-frame depth, not the smoothed variant) and autofocus off so the recorded intrinsics hold still, and each written movie frame's 256x192 depth and confidence maps go to the `depth` and `confidence` members (below). The LiDAR is handed back when the recording finishes. Streaming, the marker image, and the still kinds never use it. A device without LiDAR records video and pose only.
 
-In Stream mode a prompt asks the operator to point the camera at the origin marker until the editor reports the stream aligned. The app polls `GET http://<host>:<HTTP port>/arkit/alignment?port=<base port>` about once a second. The editor solves the alignment itself once it has seen the marker steadily, so the prompt clears without anyone at the PC. While the editor cannot be reached the prompt says so and can be dismissed.
+In Stream mode a prompt asks the operator to point the camera at the origin marker until the editor reports the stream aligned. The app finds its ARKit source in the editor by base port over the client API, asks the editor to watch that source for the marker while the app is connected (`SetVideoSourceAlignmentWatch`), asks for the source's alignment once (`GetVideoSourceAlignment`), and then follows `MikanVideoSourceAlignmentEvent`, which the editor sends whenever the aligned, watching or marker visible flags change. The editor solves the alignment once it has seen the marker steadily, so the prompt clears without anyone at the PC and whatever screen the editor is on. While the editor's client API cannot be reached the prompt says so and can be dismissed.
 
 #### Captures panel
 
@@ -187,7 +187,8 @@ A track camera on a LiDAR device also carries `movie.depth.bin` and `movie.conf.
 2. The app finds MikanXR on its own when the editor's "Allow connections from other machines" is on. Open **Settings** to see the result. To enter the Mikan host IP and base port by hand, turn off **Find MikanXR automatically**.
 3. Choose bitrate / FPS as needed.
 4. In Stream mode, tap **Connect**. The status indicator transitions **grey → yellow → green** (disconnected → connecting → streaming); the telemetry panel appears while active.
-5. Tap **Disconnect** to stop.
+5. Until the editor has aligned the stream to its stage, a prompt over the video says what to do: point the camera at the origin marker, hold still while the editor solves, or wait while the editor picks the stream up. The editor reports this over the client API (`GetVideoSourceAlignment` once, then `MikanVideoSourceAlignmentEvent` on change), so the prompt clears on its own with nobody at the PC. The Settings screen shows the client connection under the destination fields.
+6. Tap **Disconnect** to stop.
 
 ### Driving a session programmatically
 
@@ -223,6 +224,7 @@ While MikanXR's ARKit debug channel is listening, `arkit send <command>` reaches
 | `captures list` | One line per capture: `<name> <kind> <bytes> <depth\|-> <interrupted\|->`, or `none` |
 | `captures upload <name>` | Queues that capture for upload and replies `queued <name>`; the outcome is logged to the editor |
 | `captures delete <name>` | Deletes the capture |
+| `client [status]` | The editor client's state: `state`, `serverVersion`, `httpPort`, `endpoint`, `clientId`, `initialized`, `localAddress`, `pendingRequests` |
 
 ### Validating output with the test receiver
 
@@ -281,6 +283,8 @@ The iPhone **pushes** UDP to Mikan on a single RTP video stream; pose rides insi
 | `H264Encoder.swift` | VideoToolbox H.264 compression |
 | `H264RTPPacketizer.swift` | AVCC → Annex-B, RFC 6184 RTP packetization (single-NAL + FU-A); embeds pose in each packet's RTP header extension |
 | `UDPStreamer.swift` | UDP send with connection-state + error tracking |
+| `MikanClient.swift` / `MikanRpc.swift` / `MikanAPITypes.swift` | The editor client: a websocket `NWConnection` speaking JSON-RPC 2.0 as `Mikan-1`, the envelope as pure logic, and the `Codable` wire types the app uses |
+| `AlignmentMonitor.swift` | Follows the editor's alignment of the stream through the client, for stream mode's prompt |
 | `StreamingSession.swift` | Orchestrates capture → encode → packetize → send; the photo and movie primitives the flows record with; publishes status + stats |
 | `CaptureArchive.swift` | The capture archive: the ustar writer and reader for the accepted subset, and the `capture.json` manifest |
 | `CaptureFlow.swift` / `CaptureFlowSession.swift` | The step machine of each guided capture, and the session that drives it: working directory, shots, motion watch, packing |
@@ -290,7 +294,7 @@ The iPhone **pushes** UDP to Mikan on a single RTP video stream; pose rides insi
 | `LegacyCapturePacker.swift` | Packs the loose takes of an earlier build into archives at launch |
 | `CaptureUploader.swift` / `CapturesView.swift` | Sequential HTTP upload of captures to MikanXR, and the Captures sheet that drives it |
 | `CapturePreviewView.swift` / `ArchiveMemberResourceLoader.swift` | The full-screen capture preview, and the resource loader that plays a movie member from inside its archive |
-| `AlignmentStatusPoller.swift` / `CapturePromptViews.swift` | Stream mode's alignment poll, and the flow and alignment prompts over the video |
+| `CapturePromptViews.swift` | The flow and alignment prompts over the video |
 | `CaptureSounds.swift` | Shutter and record start/stop system sounds |
 | `SettingsView.swift` / `AppSettings.swift` | Configuration UI + persistence |
 | `StatsOverlayView.swift` | Live telemetry overlay |

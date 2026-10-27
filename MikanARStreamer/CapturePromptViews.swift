@@ -63,7 +63,7 @@ struct CaptureFlowPromptView: View {
 /// Dismissable only when the editor cannot be asked, since then the prompt
 /// has nothing more to say.
 struct AlignmentPromptView: View {
-    let state: AlignmentPollState
+    let state: AlignmentState
     let onDismiss: () -> Void
 
     var body: some View {
@@ -92,8 +92,10 @@ struct AlignmentPromptView: View {
         case .idle, .aligned:
             return ""
         case .unreachable(let reason):
-            return "The editor did not answer (\(reason)). Align the camera in the editor instead."
+            return "The editor's client API did not answer (\(reason)). Align the camera in the editor instead."
         case .noSource:
+            return "The editor has no ARKit video source on this stream's base port."
+        case .waiting:
             return "Waiting for the editor to pick up the stream…"
         case .unaligned(let markerVisible):
             return markerVisible
