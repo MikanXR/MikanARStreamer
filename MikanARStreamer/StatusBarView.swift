@@ -22,6 +22,10 @@ struct StatusBarView: View {
     let flowState: CaptureFlowState
     let lastCaptureName: String?
     let isStreaming: Bool
+    /// The return feed receiver is up, so the swap button is offered
+    let returnFeedActive: Bool
+    let showingReturnFeed: Bool
+    let onToggleReturnFeed: () -> Void
     let onSettings: () -> Void
     let onCaptures: () -> Void
     let onSelectMode: (CaptureMode) -> Void
@@ -66,6 +70,15 @@ struct StatusBarView: View {
         .disabled(flowState.isActive)
 
         modePicker
+
+        if mode == .stream && returnFeedActive {
+            // Swaps the screen between the live camera and the editor's composite
+            Button(action: onToggleReturnFeed) {
+                Image(systemName: showingReturnFeed ? "iphone.gen3" : "rectangle.on.rectangle")
+                    .foregroundStyle(showingReturnFeed ? Color.accentColor : Color.primary)
+            }
+            .accessibilityLabel(showingReturnFeed ? "Show the camera" : "Show the return feed")
+        }
 
         statusIndicator
 

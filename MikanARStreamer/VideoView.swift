@@ -10,6 +10,7 @@ struct VideoView: View {
     @ObservedObject var session: StreamingSession
     @ObservedObject var flow: CaptureFlowSession
     @ObservedObject var monitor: AlignmentMonitor
+    @ObservedObject var returnFeed: ReturnFeedReceiver
 
     @EnvironmentObject private var appState: AppState
 
@@ -23,6 +24,11 @@ struct VideoView: View {
         SettingsDefault.showFeaturePoints
     @AppStorage(SettingsKey.showStatistics) private var showStatistics: Bool = SettingsDefault.showStatistics
     @AppStorage(SettingsKey.captureMode) private var captureMode: CaptureMode = SettingsDefault.captureMode
+    @AppStorage(SettingsKey.returnFeed) private var returnFeedEnabled: Bool = SettingsDefault.returnFeed
+    @AppStorage(SettingsKey.returnFeedPort) private var returnFeedPort: Int = SettingsDefault.returnFeedPort
+
+    /// The return feed is up over the camera. Reset whenever the feed stops.
+    @State private var showReturnFeed = false
 
     @State private var showSettings = false
     @State private var showCaptures = false
@@ -104,6 +110,14 @@ struct VideoView: View {
             .background(Color.black)
             .ignoresSafeArea()
 
+            // Laid over the camera rather than replacing it, so the ARSCNView keeps its
+            // session and nothing restarts when the operator swaps back
+            if showReturnFeed && returnFeed.isActive {
+                ReturnFeedView(displayLayer: returnFeed.decoder.displayLayer)
+                    .background(Color.black)
+                    .ignoresSafeArea()
+            }
+
             controlsOverlay
 
             if isStreaming && showStatistics {
@@ -141,7 +155,10 @@ struct VideoView: View {
             // way the stream ends: a tap, a failure, or the app backgrounding
             switch status {
             case .connecting, .ready: break
-            case .stopped, .failed: monitor.stop()
+            case .stopped, .failed:
+                monitor.stop()
+                returnFeed.stop()
+                showReturnFeed = false
             }
         }
         .onChange(of: host) { newValue in
@@ -194,6 +211,9 @@ struct VideoView: View {
             flowState: flow.state,
             lastCaptureName: session.lastCaptureName,
             isStreaming: isStreaming,
+            returnFeedActive: returnFeed.isActive,
+            showingReturnFeed: showReturnFeed,
+            onToggleReturnFeed: { showReturnFeed.toggle() },
             onSettings: { showSettings = true },
             onCaptures: { showCaptures = true },
             onSelectMode: { captureMode = $0 },
@@ -245,7 +265,7 @@ struct VideoView: View {
                 // The rows inside put a Spacer between label and value, so left
                 // unconstrained this panel grows to the full width of the screen
                 // and swallows the controls, including pause.
-                StatsOverlayView(stats: session.stats)
+                StatsOverlayView(stats: session.stats, returnFeed: returnFeed.state)
                     .frame(maxWidth: 300, alignment: .leading)
                 Spacer()
             }
@@ -330,6 +350,9 @@ struct VideoView: View {
         let settings = AppSettings(host: host, basePort: basePort, bitrate: bitrate, fps: fps)
         session.start(config: settings.streamingConfig)
         monitor.start(basePort: basePort)
+        if returnFeedEnabled {
+            returnFeed.start(port: returnFeedPort)
+        }
     }
 
     private func openAppSettings() {

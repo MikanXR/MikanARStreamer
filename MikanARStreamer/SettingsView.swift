@@ -24,6 +24,8 @@ struct SettingsView: View {
     @AppStorage(SettingsKey.basePort) private var basePort: Int = SettingsDefault.basePort
     @AppStorage(SettingsKey.uploadPort) private var uploadPort: Int = SettingsDefault.uploadPort
     @AppStorage(SettingsKey.websocketPort) private var websocketPort: Int = SettingsDefault.websocketPort
+    @AppStorage(SettingsKey.returnFeed) private var returnFeed: Bool = SettingsDefault.returnFeed
+    @AppStorage(SettingsKey.returnFeedPort) private var returnFeedPort: Int = SettingsDefault.returnFeedPort
     @AppStorage(SettingsKey.autoDiscover) private var autoDiscover: Bool = SettingsDefault.autoDiscover
     @AppStorage(SettingsKey.bitrate) private var bitrate: BitratePreset = SettingsDefault.bitrate
     @AppStorage(SettingsKey.fps) private var fps: TargetFPS = SettingsDefault.fps
@@ -143,6 +145,19 @@ struct SettingsView: View {
                 }
             }
             .pickerStyle(.segmented)
+
+            // The editor sends its composited output back while streaming, and a
+            // button on the video screen swaps between it and the live camera
+            Toggle("Return feed from MikanXR", isOn: $returnFeed)
+
+            Stepper(value: $returnFeedPort, in: 1024...65535) {
+                HStack {
+                    Text("Return Feed Port")
+                    Spacer()
+                    Text("\(returnFeedPort)").foregroundStyle(.secondary)
+                }
+            }
+            .disabled(!returnFeed)
         }
         .disabled(isActive)
     }

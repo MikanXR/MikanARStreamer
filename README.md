@@ -20,6 +20,7 @@ MikanARStreamer turns an iPhone into a real-time capture source for MikanXR mixe
 - **Frame-exact pose, embedded in the video stream** — camera-to-world transform + intrinsics serialized directly into each RTP packet's own header extension, bypassing composite-time tracking sampling on the Mikan side with no separate pose channel.
 - **In-app configuration** — host, base port, bitrate preset, target FPS, persisted across launches.
 - **A client of the editor** — the app connects to MikanXR's client API websocket as `Mikan-1` (JSON-RPC 2.0) whenever it knows the editor's host, introduces itself with `InitClientRequest`, and follows the editor's alignment of its stream through a request and an event rather than polling.
+- **Return feed** — while streaming, the editor sends its composited output back as H.264 RTP over UDP (`SetCompositorReturnFeed`); the app decodes it on an `AVSampleBufferDisplayLayer` and a status bar button swaps the screen between the live camera and the composite, so the person framing the shot sees the virtual elements in place.
 - **Live telemetry overlay** — measured FPS, video bitrate, dropped-frame and send-error counters (sampled at ~2 Hz).
 - **Lifecycle-aware** — stops cleanly on backgrounding, manages the idle timer, and gracefully handles missing camera permission or non-LiDAR devices.
 - **Standalone test receiver** — a dependency-free Python tool validates the full output without a running Mikan instance.
@@ -109,6 +110,8 @@ Set these on the app's **Settings** screen; they persist across launches and can
 | Capture mode | `settings.captureMode` | `stream` | `photo` / `video` / `stream` |
 | MikanXR HTTP port | `settings.uploadPort` | `8090` | Port of MikanXR's HTTP server, used by the Captures panel |
 | MikanXR API port | `settings.websocketPort` | `8080` | Port of MikanXR's client API websocket, which the app connects to as a client |
+| Return feed from MikanXR | `settings.returnFeed` | off | Receive the editor's composited output while streaming |
+| Return feed port | `settings.returnFeedPort` | `5004` | UDP port the return feed arrives on |
 | Find MikanXR automatically | `settings.autoDiscover` | on | Finds the editor through Bonjour (`_mikanxr._tcp`) at launch and on return to the foreground, and fills the host, base port, HTTP port and API port from the service's SRV record and its `arkit` and `ws` TXT keys. The manual fields are disabled while on |
 
 ### Build-time configuration
@@ -188,7 +191,8 @@ A track camera on a LiDAR device also carries `movie.depth.bin` and `movie.conf.
 3. Choose bitrate / FPS as needed.
 4. In Stream mode, tap **Connect**. The status indicator transitions **grey → yellow → green** (disconnected → connecting → streaming); the telemetry panel appears while active.
 5. Until the editor has aligned the stream to its stage, a prompt over the video says what to do: point the camera at the origin marker, hold still while the editor solves, or wait while the editor picks the stream up. The editor reports this over the client API (`GetVideoSourceAlignment` once, then `MikanVideoSourceAlignmentEvent` on change), so the prompt clears on its own with nobody at the PC. The Settings screen shows the client connection under the destination fields.
-6. Tap **Disconnect** to stop.
+6. With **Return feed from MikanXR** on in Settings, the app asks the editor to send its composited output to this device while connected. A button in the status bar swaps the screen between the live camera and the composite, and the telemetry panel's **Return** row shows the received frame rate or "no signal".
+7. Tap **Disconnect** to stop.
 
 ### Driving a session programmatically
 
@@ -224,7 +228,7 @@ While MikanXR's ARKit debug channel is listening, `arkit send <command>` reaches
 | `captures list` | One line per capture: `<name> <kind> <bytes> <depth\|-> <interrupted\|->`, or `none` |
 | `captures upload <name>` | Queues that capture for upload and replies `queued <name>`; the outcome is logged to the editor |
 | `captures delete <name>` | Deletes the capture |
-| `client [status]` | The editor client's state: `state`, `serverVersion`, `httpPort`, `endpoint`, `clientId`, `initialized`, `localAddress`, `pendingRequests` |
+| `client [status]` | The editor client's state: `state`, `serverVersion`, `httpPort`, `endpoint`, `clientId`, `initialized`, `localAddress`, `pendingRequests`, `alignment`, and the return feed's `returnFeed`, `returnFeedPort`, `returnFeedPackets`, `returnFeedFrames` |
 
 ### Validating output with the test receiver
 
@@ -270,7 +274,7 @@ The iPhone **pushes** UDP to Mikan on a single RTP video stream; pose rides insi
 | UI | SwiftUI |
 | Capture | ARKit (`ARWorldTrackingConfiguration`) |
 | Video encode | AVFoundation / VideoToolbox (`VTCompressionSession`) |
-| Networking | Network.framework (`NWConnection`, UDP for video, websocket for the editor's client API) |
+| Networking | Network.framework (`NWConnection` UDP for video out, `NWListener` UDP for the return feed, websocket for the editor's client API) |
 | Dev tooling | Python 3 (stdlib), optional FFmpeg |
 
 **No third-party Swift package or CocoaPods/Carthage dependencies** — the app builds entirely against the Apple SDKs.
@@ -285,6 +289,7 @@ The iPhone **pushes** UDP to Mikan on a single RTP video stream; pose rides insi
 | `UDPStreamer.swift` | UDP send with connection-state + error tracking |
 | `MikanClient.swift` / `MikanRpc.swift` / `MikanAPITypes.swift` | The editor client: a websocket `NWConnection` speaking JSON-RPC 2.0 as `Mikan-1`, the envelope as pure logic, and the `Codable` wire types the app uses |
 | `AlignmentMonitor.swift` | Follows the editor's alignment of the stream through the client, for stream mode's prompt |
+| `ReturnFeedReceiver.swift` / `RtpH264Depacketizer.swift` / `H264StreamDecoder.swift` / `ReturnFeedView.swift` | The return feed: a UDP listener asking the editor for the composite through the client, RFC 6184 depacketizing (single NAL, FU-A, STAP-A), AVCC samples on an `AVSampleBufferDisplayLayer`, and the view that hosts the layer |
 | `StreamingSession.swift` | Orchestrates capture → encode → packetize → send; the photo and movie primitives the flows record with; publishes status + stats |
 | `CaptureArchive.swift` | The capture archive: the ustar writer and reader for the accepted subset, and the `capture.json` manifest |
 | `CaptureFlow.swift` / `CaptureFlowSession.swift` | The step machine of each guided capture, and the session that drives it: working directory, shots, motion watch, packing |

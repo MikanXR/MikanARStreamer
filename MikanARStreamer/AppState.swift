@@ -17,16 +17,21 @@ final class AppState: ObservableObject, @unchecked Sendable {
     /// Follows the stream's alignment through the client, for stream mode's prompt.
     let alignmentMonitor: AlignmentMonitor
 
+    /// Receives the editor's composited output while streaming, asked for through the client.
+    let returnFeed: ReturnFeedReceiver
+
     private init() {
         alignmentMonitor = AlignmentMonitor(client: editorClient)
+        returnFeed = ReturnFeedReceiver(client: editorClient)
 
         // The client as the editor sees it, beside the session's own debug commands
         let client = editorClient
         let monitor = alignmentMonitor
+        let feed = returnFeed
         DebugChannel.shared.registerCommand("client") { argument in
             guard argument.isEmpty || argument == "status" else { return ["usage: client [status]"] }
             return DispatchQueue.main.sync {
-                MainActor.assumeIsolated { client.statusLines() + ["alignment \(monitor.state)"] }
+                MainActor.assumeIsolated { client.statusLines() + ["alignment \(monitor.state)"] + feed.statusLines() }
             }
         }
 

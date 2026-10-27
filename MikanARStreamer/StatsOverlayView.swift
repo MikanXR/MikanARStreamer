@@ -7,6 +7,7 @@ import SwiftUI
 /// sit as an overlay/card over any live view.
 struct StatsOverlayView: View {
     let stats: SessionStats
+    var returnFeed: ReturnFeedState = .off
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -15,6 +16,9 @@ struct StatsOverlayView: View {
             row("Frames", "\(stats.framesCaptured) cap / \(stats.framesEncoded) enc")
             row("Dropped", "\(stats.framesDropped)", warn: stats.framesDropped > 0)
             row("Send errors", "\(stats.sendErrors)", warn: stats.sendErrors > 0)
+            if returnFeed != .off {
+                row("Return", returnFeedText, warn: returnFeedWarns)
+            }
         }
         .font(.system(.caption, design: .monospaced))
         .padding(10)
@@ -23,6 +27,23 @@ struct StatsOverlayView: View {
     }
 
     // MARK: - Helpers
+
+    private var returnFeedText: String {
+        switch returnFeed {
+        case .off: return ""
+        case .listening: return "waiting"
+        case .receiving(let fps): return "\(format(fps, "%.1f")) fps"
+        case .noSignal: return "no signal"
+        case .failed(let reason): return reason
+        }
+    }
+
+    private var returnFeedWarns: Bool {
+        switch returnFeed {
+        case .noSignal, .failed: return true
+        default: return false
+        }
+    }
 
     private func row(_ label: String, _ value: String, warn: Bool = false) -> some View {
         HStack {

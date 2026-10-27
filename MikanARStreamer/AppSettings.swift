@@ -84,6 +84,10 @@ enum SettingsKey {
     static let autoDiscover = "settings.autoDiscover"
     /// Port of MikanXR's client API websocket, which the app connects to as a client.
     static let websocketPort = "settings.websocketPort"
+    /// Whether the editor's composited output is received and shown while streaming.
+    static let returnFeed = "settings.returnFeed"
+    /// UDP port this device receives the return feed on.
+    static let returnFeedPort = "settings.returnFeedPort"
 }
 
 // MARK: - Defaults
@@ -105,6 +109,9 @@ enum SettingsDefault {
     static let autoDiscover = true
     /// Matches MikanXR's websocket API default port.
     static let websocketPort = 8080
+    static let returnFeed = false
+    /// The conventional RTP port, and the compositor output's own default.
+    static let returnFeedPort = 5004
 }
 
 // MARK: - Settings snapshot → StreamingConfig

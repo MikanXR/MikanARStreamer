@@ -79,6 +79,17 @@ final class MikanAPITypesTests: XCTestCase {
         XCTAssertEqual(SetVideoSourceAlignmentWatch.method, "SetVideoSourceAlignmentWatch")
     }
 
+    func testReturnFeedRequestEncodesEveryField() throws {
+        let data = try JSONEncoder().encode(SetCompositorReturnFeed(compositor_id: -1, host: "192.168.1.209", port: 5004, enable: true))
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(object["compositor_id"] as? Int, -1)
+        XCTAssertEqual(object["host"] as? String, "192.168.1.209")
+        XCTAssertEqual(object["port"] as? Int, 5004)
+        XCTAssertEqual(object["enable"] as? Bool, true)
+        XCTAssertEqual(object.count, 4)
+        XCTAssertEqual(SetCompositorReturnFeed.method, "SetCompositorReturnFeed")
+    }
+
     func testComponentListDecodes() throws {
         let reply = try JSONDecoder().decode(ComponentListResponse.self, from: Data(#"{"componentIdList":[3,12]}"#.utf8))
         XCTAssertEqual(reply.componentIdList, [3, 12])

@@ -173,6 +173,20 @@ extension MikanVariant: Codable {
     }
 }
 
+// MARK: - Compositor return feed
+
+/// Asks the editor to send the compositor's RTP output to this device while the client is
+/// connected. `compositor_id` -1 means the scene's display compositor. The destination
+/// lives on the connection: it goes with the connection or with `enable` false.
+struct SetCompositorReturnFeed: MikanRequest {
+    typealias Response = MikanEmptyResponse
+    static let method = "SetCompositorReturnFeed"
+    let compositor_id: Int
+    let host: String
+    let port: Int
+    let enable: Bool
+}
+
 // MARK: - Video source alignment
 
 /// The editor's names for the ARKit video source, for the component list and property requests.
