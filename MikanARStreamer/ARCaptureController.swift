@@ -115,8 +115,8 @@ final class ARCaptureController: NSObject, ARSessionDelegate, @unchecked Sendabl
     /// configuration. Raw `.sceneDepth` rather than the smoothed variant,
     /// because smoothing blends across time and lags a moving camera, and a
     /// fused mesh wants each frame to describe its own instant. Autofocus is
-    /// held off while this is on so the recorded intrinsics stay stable
-    /// across the take.
+    /// held off in every session, which also keeps the recorded intrinsics
+    /// stable across the take.
     var sceneDepthEnabled: Bool {
         get { stateLock.withLock { _sceneDepthEnabled } }
         set { stateLock.withLock { _sceneDepthEnabled = newValue } }
@@ -261,9 +261,13 @@ final class ARCaptureController: NSObject, ARSessionDelegate, @unchecked Sendabl
         let config = ARWorldTrackingConfiguration()
         let (targetFPS, wantsDepth) = stateLock.withLock { (_targetFPS, _sceneDepthEnabled) }
 
+        // A fixed focus in every session: MikanXR models the lens with one focus distance
+        // relative to the camera, so a lens that refocused as the phone moved would leave
+        // the editor's depth of field disagreeing with the video's own blur.
+        config.isAutoFocusEnabled = false
+
         if wantsDepth, Self.supportsSceneDepth {
             config.frameSemantics = [.sceneDepth]
-            config.isAutoFocusEnabled = false
         }
 
         // ARKit runs the camera at the capture format's frame rate, regardless of our
