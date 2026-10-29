@@ -26,6 +26,9 @@ struct VideoView: View {
     @AppStorage(SettingsKey.captureMode) private var captureMode: CaptureMode = SettingsDefault.captureMode
     @AppStorage(SettingsKey.returnFeed) private var returnFeedEnabled: Bool = SettingsDefault.returnFeed
     @AppStorage(SettingsKey.returnFeedPort) private var returnFeedPort: Int = SettingsDefault.returnFeedPort
+    @AppStorage(SettingsKey.fusion) private var fusionEnabled: Bool = SettingsDefault.fusion
+    @AppStorage(SettingsKey.fusionMesh) private var fusionMesh: Bool = SettingsDefault.fusionMesh
+    @AppStorage(SettingsKey.fusionPreset) private var fusionPreset: FusionPreset = SettingsDefault.fusionPreset
 
     /// The return feed is up over the camera. Reset whenever the feed stops.
     @State private var showReturnFeed = false
@@ -67,6 +70,11 @@ struct VideoView: View {
         isStreaming || flow.state.isActive
     }
 
+    /// A Track Camera take fuses its depth live
+    private var fusionWanted: Bool {
+        fusionEnabled && captureMode == .trackCamera && session.supportsSceneDepth
+    }
+
     /// Whether this launch asked to start streaming without a tap, set by
     /// `-autostart 1` on the command line. UserDefaults exposes launch arguments
     /// through its argument domain, which is also why the persisted settings can
@@ -102,7 +110,8 @@ struct VideoView: View {
                 CameraPreviewView(
                     session: session.arSession(),
                     showFeaturePoints: showFeaturePoints,
-                    showStatistics: showStatistics
+                    showStatistics: showStatistics,
+                    overlayNode: session.fusion.overlay.node
                 )
                 .aspectRatio(previewAspectRatio, contentMode: .fit)
                 .frame(width: geometry.size.width, height: geometry.size.height)
@@ -123,6 +132,7 @@ struct VideoView: View {
             if isStreaming && showStatistics {
                 telemetryOverlay
             }
+
         }
         .task {
             // Reachable by the editor whenever the app is up, not only while
@@ -130,6 +140,7 @@ struct VideoView: View {
             // retries quietly in the background and costs nothing.
             session.connectDebugChannel(host: host)
             appState.connectEditorClient(host: host)
+            applyFusion()
             startPreview()
 
             // Autostart deliberately runs even when settings have never been
@@ -167,6 +178,9 @@ struct VideoView: View {
             session.connectDebugChannel(host: newValue)
             appState.connectEditorClient(host: newValue)
         }
+        .onChange(of: fusionWanted) { _ in applyFusion() }
+        .onChange(of: fusionPreset) { _ in applyFusion() }
+        .onChange(of: fusionMesh) { visible in session.fusion.overlay.isVisible = visible }
         .onChange(of: fps) { newValue in
             // ARKit pins a capture format when the session runs, so a rate change
             // only reaches the camera by re-running the configuration. The
@@ -214,6 +228,9 @@ struct VideoView: View {
             returnFeedActive: returnFeed.isActive,
             showingReturnFeed: showReturnFeed,
             onToggleReturnFeed: { showReturnFeed.toggle() },
+            fusionActive: fusionWanted,
+            showingMesh: fusionMesh,
+            onToggleMesh: { fusionMesh.toggle() },
             onSettings: { showSettings = true },
             onCaptures: { showCaptures = true },
             onSelectMode: { captureMode = $0 },
@@ -353,6 +370,12 @@ struct VideoView: View {
         if returnFeedEnabled {
             returnFeed.start(port: returnFeedPort)
         }
+    }
+
+    /// Match the live fusion of the takes to the mode and the settings
+    private func applyFusion() {
+        session.fusion.overlay.isVisible = fusionMesh
+        session.setFusion(fusionWanted, settings: fusionPreset.settings)
     }
 
     private func openAppSettings() {

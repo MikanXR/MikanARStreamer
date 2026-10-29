@@ -12,14 +12,18 @@ struct CameraPreviewView: UIViewRepresentable {
     let session: ARSession
     var showFeaturePoints: Bool
     var showStatistics: Bool
+    /// Drawn in the scene, whose root is ARKit's world origin: the live mesh,
+    /// which sits on the surfaces it was fused from
+    var overlayNode: SCNNode? = nil
 
     func makeUIView(context: Context) -> ARSCNView {
         let view = ARSCNView(frame: .zero)
         view.session = session
         view.automaticallyUpdatesLighting = true
-        // Nothing is rendered into the scene; this is a camera feed with ARKit's
-        // own debug overlays on top.
+        // The scene holds only the live mesh; this is a camera feed with
+        // ARKit's own debug overlays and that mesh on top.
         view.scene = SCNScene()
+        attachOverlay(to: view)
         applyDebugOptions(to: view)
         return view
     }
@@ -30,7 +34,14 @@ struct CameraPreviewView: UIViewRepresentable {
         if view.session !== session {
             view.session = session
         }
+        attachOverlay(to: view)
         applyDebugOptions(to: view)
+    }
+
+    private func attachOverlay(to view: ARSCNView) {
+        guard let overlayNode, overlayNode.parent !== view.scene.rootNode else { return }
+        overlayNode.removeFromParentNode()
+        view.scene.rootNode.addChildNode(overlayNode)
     }
 
     private func applyDebugOptions(to view: ARSCNView) {

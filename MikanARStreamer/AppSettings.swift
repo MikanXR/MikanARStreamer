@@ -59,6 +59,28 @@ enum TargetFPS: Int, CaseIterable, Identifiable, Sendable {
     var label: String { "\(rawValue)" }
 }
 
+/// The editor's occlusion mesh presets, which the live fusion runs at.
+enum FusionPreset: String, CaseIterable, Identifiable, Sendable {
+    case tabletop
+    case room
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .tabletop: return "Tabletop"
+        case .room: return "Room"
+        }
+    }
+
+    var settings: FusionSettings {
+        switch self {
+        case .tabletop: return .tabletop
+        case .room: return .room
+        }
+    }
+}
+
 // MARK: - @AppStorage keys
 
 /// Central list of `UserDefaults`/`@AppStorage` keys so the view and any future
@@ -88,6 +110,12 @@ enum SettingsKey {
     static let returnFeed = "settings.returnFeed"
     /// UDP port this device receives the return feed on.
     static let returnFeedPort = "settings.returnFeedPort"
+    /// Whether a Track Camera take fuses its depth live into a mesh.
+    static let fusion = "settings.fusion"
+    /// Whether the live mesh is drawn over the camera.
+    static let fusionMesh = "settings.fusionMesh"
+    /// The editor preset the live fusion runs at.
+    static let fusionPreset = "settings.fusionPreset"
 }
 
 // MARK: - Defaults
@@ -112,6 +140,12 @@ enum SettingsDefault {
     static let returnFeed = false
     /// The conventional RTP port, and the compositor output's own default.
     static let returnFeedPort = 5004
+    /// On, since the mesh shows what the editor's build will make of the
+    /// take. Only a Track Camera take uses it, from the depth it records anyway.
+    static let fusion = true
+    static let fusionMesh = true
+    /// A small subject is where detail is judged
+    static let fusionPreset = FusionPreset.tabletop
 }
 
 // MARK: - Settings snapshot → StreamingConfig

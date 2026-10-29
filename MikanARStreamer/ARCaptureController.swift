@@ -88,6 +88,23 @@ final class ARCaptureController: NSObject, ARSessionDelegate, @unchecked Sendabl
         set { stateLock.withLock { _onPoseObserved = newValue } }
     }
 
+    /// Called with a copy of a frame's depth, its pose, and its intrinsics
+    /// scaled to the depth map, at most once per `depthObserveInterval`, ahead
+    /// of the frame-rate gate, while the session carries scene depth and
+    /// tracking is normal. A limited-tracking pose is skipped rather than
+    /// trusted. Called on ARKit's capture thread, so the consumer hands off
+    /// and returns. The live fusion is the consumer; nil stops it.
+    var onDepthObserved: (@Sendable (DepthObservation) -> Void)? {
+        get { stateLock.withLock { _onDepthObserved } }
+        set { stateLock.withLock { _onDepthObserved = newValue } }
+    }
+
+    /// Seconds between depth observations
+    var depthObserveInterval: Double {
+        get { stateLock.withLock { _depthObserveInterval } }
+        set { stateLock.withLock { _depthObserveInterval = max(newValue, 0.01) } }
+    }
+
     /// Target frames-per-second for emission throttling.
     /// Changes take effect immediately without restarting the session.
     var targetFPS: Double {
@@ -157,6 +174,8 @@ final class ARCaptureController: NSObject, ARSessionDelegate, @unchecked Sendabl
     private var emitInterval: Double = 1.0 / 30
     private var _sceneDepthEnabled = false
     private var _onPoseObserved: (@Sendable (simd_float4x4, Bool) -> Void)?
+    private var _onDepthObserved: (@Sendable (DepthObservation) -> Void)?
+    private var _depthObserveInterval: Double = 0.1
     // OSAllocatedUnfairLock rather than a bare os_unfair_lock stored property:
     // os_unfair_lock_lock(&property) relies on inout-to-pointer conversion, which
     // is not guaranteed to yield the property's own address, so the lock taken can
@@ -164,6 +183,8 @@ final class ARCaptureController: NSObject, ARSessionDelegate, @unchecked Sendabl
     private let stateLock = OSAllocatedUnfairLock()
 
     private var lastEmitTime: CFAbsoluteTime = 0
+    /// ARKit's thread only, like `lastEmitTime`
+    private var lastDepthObserveTime: CFAbsoluteTime = 0
     private var frameSeq: UInt32 = 0
 
     // MARK: - Init / Lifecycle
@@ -196,8 +217,8 @@ final class ARCaptureController: NSObject, ARSessionDelegate, @unchecked Sendabl
         let now = CACurrentMediaTime()
         let elapsed = now - lastEmitTime
 
-        let (interval, wantsDepth, poseObserver) = stateLock.withLock {
-            (emitInterval, _sceneDepthEnabled, _onPoseObserved)
+        let (interval, wantsDepth, poseObserver, depthObserver, depthInterval) = stateLock.withLock {
+            (emitInterval, _sceneDepthEnabled, _onPoseObserved, _onDepthObserved, _depthObserveInterval)
         }
 
         if let poseObserver {
@@ -208,6 +229,22 @@ final class ARCaptureController: NSObject, ARSessionDelegate, @unchecked Sendabl
                 limited = true
             }
             poseObserver(frame.camera.transform, limited)
+        }
+
+        // The same jitter tolerance as the emit gate below, so a 10 Hz
+        // observer on a 30 fps camera takes every third frame rather than
+        // every fourth
+        if let depthObserver, now - lastDepthObserveTime >= depthInterval * 0.85,
+           case .normal = frame.camera.trackingState,
+           let sceneDepth = frame.sceneDepth, let confidenceMap = sceneDepth.confidenceMap,
+           let depth = DepthFrame(depthMap: sceneDepth.depthMap, confidenceMap: confidenceMap) {
+            lastDepthObserveTime = now
+            depthObserver(DepthObservation(
+                depth: depth,
+                cameraToWorld: frame.camera.transform,
+                colorIntrinsics: frame.camera.intrinsics,
+                imageWidth: Float(frame.camera.imageResolution.width),
+                imageHeight: Float(frame.camera.imageResolution.height)))
         }
 
         // ARKit delivers on the capture format's own cadence, and selectVideoFormat

@@ -133,6 +133,16 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     /// reference to this session.
     private(set) lazy var flowSession = CaptureFlowSession(session: self)
 
+    /// The live fusion of a Track Camera take. Owned here because a take's
+    /// start and end start and stop it, and the `fusion` command reads it.
+    let fusion = FusionSession()
+
+    /// Whether a take fuses its depth live, and at which preset. Main thread only.
+    private var fusionWanted = false
+    private var fusionSettings = FusionSettings.tabletop
+    /// The take's frame rate, which sets how often its depth is fused
+    private var recordingFPS = 30
+
     /// Writes the flow's movies. Owned for the app's lifetime like the
     /// encoder; only one recording runs at a time.
     private let movieRecorder = MovieRecorder()
@@ -296,6 +306,32 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         DebugChannel.shared.registerCommand("stats") { [weak self] _ in
             guard let self else { return ["session released"] }
             return self.debugStatsLines()
+        }
+
+        // The live fusion of a Track Camera take, and a replay of a stored
+        // capture through it to measure what a take costs the phone. A replay
+        // outlasts the channel's reply timeout, so it answers at once and
+        // `fusion replay` reads its progress or result afterwards.
+        DebugChannel.shared.registerCommand("fusion") { [weak self] argument in
+            guard let self else { return ["session released"] }
+            let words = argument.split(separator: " ").map(String.init)
+            let usage = ["usage: fusion [status|reset|replay [<capture> [tabletop|room]]]"]
+            switch words.first ?? "" {
+            case "", "status":
+                return Self.fusionLines(self.fusion.worker.stats)
+            case "reset":
+                self.fusion.worker.reset()
+                return ["fusion reset"]
+            case "replay":
+                guard words.count > 1 else { return FusionReplay.shared.lines }
+                guard words.count <= 3 else { return usage }
+                let url = CaptureStore.documentsDirectory.appendingPathComponent(words[1])
+                let settings: FusionSettings = words.count == 3 && words[2] == "room" ? .room : .tabletop
+                return FusionReplay.shared.start(archiveURL: url, settings: settings)
+                    ? ["replay started"] : ["a replay is already running"]
+            default:
+                return usage
+            }
         }
 
         // The capture modes, so an editor-side script can drive a capture
@@ -509,6 +545,31 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         captureController.onPoseObserved = observer
     }
 
+    /// Whether the takes that record depth fuse it live, and at which
+    /// preset. Applies to a take in progress at once, where a change starts
+    /// the volume over.
+    func setFusion(_ enabled: Bool, settings: FusionSettings) {
+        let changed = enabled != fusionWanted || settings != fusionSettings
+        fusionWanted = enabled
+        fusionSettings = settings
+        if changed, case .recording = recordingState {
+            setFusionActive(enabled && captureController.isSceneDepthActive)
+        }
+    }
+
+    /// Fuse the depth the take records, or stop and empty the volume. Every
+    /// third frame of the take, as the editor fuses it.
+    private func setFusionActive(_ active: Bool) {
+        fusion.worker.configure(active: active, settings: fusionSettings)
+        if active {
+            let worker = fusion.worker
+            captureController.depthObserveInterval = 3.0 / Double(max(recordingFPS, 1))
+            captureController.onDepthObserved = { observation in worker.submit(observation) }
+        } else {
+            captureController.onDepthObserved = nil
+        }
+    }
+
     /// Record captured frames to `url`, with the pose track and, when asked,
     /// the depth tracks beside it. Streaming and recording are exclusive
     /// consumers of the capture frames, so an active stream is stopped first.
@@ -551,6 +612,9 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         captureController.onFrameCaptured = { [weak self] frame in
             self?.movieRecorder.append(frame)
         }
+        // The take's mesh is fused from what the take itself sees
+        recordingFPS = fps
+        setFusionActive(fusionWanted && captureController.isSceneDepthActive)
         recordingState = .recording(since: Date())
         CaptureSounds.play(.recordStart)
         return true
@@ -567,6 +631,8 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
         }
 
         captureController.onFrameCaptured = { _ in }
+        // The take's mesh goes with the take
+        setFusionActive(false)
         recordingState = .finishing
         CaptureSounds.play(.recordStop)
 
@@ -627,6 +693,21 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
                 }
             }
         }
+    }
+
+    private static func fusionLines(_ stats: FusionStats) -> [String] {
+        [
+            "active \(stats.active ? "on" : "off")",
+            "frames \(stats.framesIntegrated)",
+            "dropped \(stats.dropped)",
+            "blocks \(stats.blocks)",
+            "megabytes \(stats.blocks * FusionVolume.blockVoxels * 8 / 1_000_000)",
+            "regions \(stats.regions)",
+            "triangles \(stats.triangles)",
+            "integrateMs \(String(format: "%.1f", stats.lastIntegrateMs))",
+            "copyMs \(String(format: "%.1f", stats.lastCopyMs))",
+            "extractMs \(String(format: "%.1f", stats.lastExtractMs))"
+        ]
     }
 
     /// One line per stat, matching the automation server's habit of replying in

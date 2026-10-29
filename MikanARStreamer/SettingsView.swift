@@ -32,6 +32,9 @@ struct SettingsView: View {
     @AppStorage(SettingsKey.showFeaturePoints) private var showFeaturePoints: Bool =
         SettingsDefault.showFeaturePoints
     @AppStorage(SettingsKey.showStatistics) private var showStatistics: Bool = SettingsDefault.showStatistics
+    @AppStorage(SettingsKey.fusion) private var fusion: Bool = SettingsDefault.fusion
+    @AppStorage(SettingsKey.fusionMesh) private var fusionMesh: Bool = SettingsDefault.fusionMesh
+    @AppStorage(SettingsKey.fusionPreset) private var fusionPreset: FusionPreset = SettingsDefault.fusionPreset
 
     // MARK: - Derived state
 
@@ -52,6 +55,9 @@ struct SettingsView: View {
                 connectionSection
                 streamSection
                 overlaySection
+                if session.supportsSceneDepth {
+                    fusionSection
+                }
                 if isActive {
                     Section {
                         Text("Disconnect to change the stream settings.")
@@ -171,6 +177,30 @@ struct SettingsView: View {
             Toggle("Statistics", isOn: $showStatistics)
         }
     }
+
+    /// The live mesh of a Track Camera take. A change starts the take's mesh over.
+    private var fusionSection: some View {
+        Section {
+            Toggle("Live Mesh", isOn: $fusion)
+            Group {
+                Toggle("Show Mesh", isOn: $fusionMesh)
+                Picker("Detail", selection: $fusionPreset) {
+                    ForEach(FusionPreset.allCases) { preset in
+                        Text(preset.label).tag(preset)
+                    }
+                }
+                .pickerStyle(.segmented)
+            }
+            .disabled(!fusion)
+        } header: {
+            Text("Live Mesh")
+        } footer: {
+            Text("While a Track Camera take records, the LiDAR depth is fused into a mesh drawn over the camera, "
+                 + "the way MikanXR's occlusion mesh build fuses the take. Tabletop fuses at 8 mm for small "
+                 + "subjects, Room at 1.5 cm.")
+        }
+    }
+
 }
 
 /// One line of discovery progress under the auto-discover toggle.

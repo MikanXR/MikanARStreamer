@@ -103,6 +103,18 @@
 		A1000181 /* ReturnFeedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000062 /* ReturnFeedView.swift */; };
 		A1000182 /* RtpH264DepacketizerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000063 /* RtpH264DepacketizerTests.swift */; };
 		A1000183 /* H264StreamDecoderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000064 /* H264StreamDecoderTests.swift */; };
+		A100018A /* DepthObservation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100006A /* DepthObservation.swift */; };
+		A100018B /* DepthObservation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100006A /* DepthObservation.swift */; };
+		A100018C /* FusionVolume.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100006B /* FusionVolume.swift */; };
+		A100018D /* FusionVolume.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100006B /* FusionVolume.swift */; };
+		A100018E /* MarchingCubesTables.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100006C /* MarchingCubesTables.swift */; };
+		A100018F /* MarchingCubesTables.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100006C /* MarchingCubesTables.swift */; };
+		A1000190 /* FusionVolumeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100006D /* FusionVolumeTests.swift */; };
+		A1000191 /* FusionWorker.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100006E /* FusionWorker.swift */; };
+		A1000192 /* FusionWorker.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100006E /* FusionWorker.swift */; };
+		A1000193 /* FusionReplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100006F /* FusionReplay.swift */; };
+		A1000194 /* FusionReplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100006F /* FusionReplay.swift */; };
+		A1000195 /* FusionOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000070 /* FusionOverlay.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -181,6 +193,13 @@
 		A1000062 /* ReturnFeedView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReturnFeedView.swift; sourceTree = "<group>"; };
 		A1000063 /* RtpH264DepacketizerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RtpH264DepacketizerTests.swift; sourceTree = "<group>"; };
 		A1000064 /* H264StreamDecoderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = H264StreamDecoderTests.swift; sourceTree = "<group>"; };
+		A100006A /* DepthObservation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DepthObservation.swift; sourceTree = "<group>"; };
+		A100006B /* FusionVolume.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FusionVolume.swift; sourceTree = "<group>"; };
+		A100006C /* MarchingCubesTables.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarchingCubesTables.swift; sourceTree = "<group>"; };
+		A100006D /* FusionVolumeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FusionVolumeTests.swift; sourceTree = "<group>"; };
+		A100006E /* FusionWorker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FusionWorker.swift; sourceTree = "<group>"; };
+		A100006F /* FusionReplay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FusionReplay.swift; sourceTree = "<group>"; };
+		A1000070 /* FusionOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FusionOverlay.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -240,6 +259,12 @@
 				A1000041 /* CapturesView.swift */,
 				A1000042 /* CaptureSounds.swift */,
 				A1000045 /* DepthTrack.swift */,
+				A100006E /* FusionWorker.swift */,
+				A100006F /* FusionReplay.swift */,
+				A1000070 /* FusionOverlay.swift */,
+				A100006A /* DepthObservation.swift */,
+				A100006B /* FusionVolume.swift */,
+				A100006C /* MarchingCubesTables.swift */,
 				A100005F /* RtpH264Depacketizer.swift */,
 				A1000060 /* H264StreamDecoder.swift */,
 				A1000061 /* ReturnFeedReceiver.swift */,
@@ -310,6 +335,7 @@
 				A100003F /* MovieRecorderTests.swift */,
 				A1000043 /* CaptureUploaderTests.swift */,
 				A1000046 /* DepthTrackTests.swift */,
+				A100006D /* FusionVolumeTests.swift */,
 				A1000063 /* RtpH264DepacketizerTests.swift */,
 				A1000064 /* H264StreamDecoderTests.swift */,
 				A100005C /* MikanRpcTests.swift */,
@@ -425,6 +451,12 @@
 				A1000151 /* CapturesView.swift in Sources */,
 				A1000152 /* CaptureSounds.swift in Sources */,
 				A1000155 /* DepthTrack.swift in Sources */,
+				A1000191 /* FusionWorker.swift in Sources */,
+				A1000193 /* FusionReplay.swift in Sources */,
+				A1000195 /* FusionOverlay.swift in Sources */,
+				A100018A /* DepthObservation.swift in Sources */,
+				A100018C /* FusionVolume.swift in Sources */,
+				A100018E /* MarchingCubesTables.swift in Sources */,
 				A100017B /* RtpH264Depacketizer.swift in Sources */,
 				A100017D /* H264StreamDecoder.swift in Sources */,
 				A100017F /* ReturnFeedReceiver.swift in Sources */,
@@ -481,6 +513,12 @@
 				A100014E /* MovieRecorderTests.swift in Sources */,
 				A1000153 /* CaptureUploaderTests.swift in Sources */,
 				A1000157 /* DepthTrackTests.swift in Sources */,
+				A1000192 /* FusionWorker.swift in Sources */,
+				A1000194 /* FusionReplay.swift in Sources */,
+				A100018B /* DepthObservation.swift in Sources */,
+				A100018D /* FusionVolume.swift in Sources */,
+				A100018F /* MarchingCubesTables.swift in Sources */,
+				A1000190 /* FusionVolumeTests.swift in Sources */,
 				A100017C /* RtpH264Depacketizer.swift in Sources */,
 				A100017E /* H264StreamDecoder.swift in Sources */,
 				A1000180 /* ReturnFeedReceiver.swift in Sources */,

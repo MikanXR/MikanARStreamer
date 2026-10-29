@@ -112,6 +112,9 @@ Set these on the app's **Settings** screen; they persist across launches and can
 | MikanXR API port | `settings.websocketPort` | `8080` | Port of MikanXR's client API websocket, which the app connects to as a client |
 | Return feed from MikanXR | `settings.returnFeed` | off | Receive the editor's composited output while streaming |
 | Return feed port | `settings.returnFeedPort` | `5004` | UDP port the return feed arrives on |
+| Live mesh | `settings.fusion` | on | Fuses a Track Camera take's depth into a mesh while it records, below |
+| Show mesh | `settings.fusionMesh` | on | Draws the live mesh over the camera. The status bar's cube button toggles it too |
+| Live mesh detail | `settings.fusionPreset` | `tabletop` | MikanXR's occlusion mesh preset: `tabletop` (8 mm voxels) or `room` (1.5 cm) |
 | Find MikanXR automatically | `settings.autoDiscover` | on | Finds the editor through Bonjour (`_mikanxr._tcp`) at launch and on return to the foreground, and fills the host, base port, HTTP port and API port from the service's SRV record and its `arkit` and `ws` TXT keys. The manual fields are disabled while on |
 
 ### Build-time configuration
@@ -153,7 +156,11 @@ A capture is audible as well as visible: the shutter click for an image, and the
 
 A Track Camera take also records the LiDAR. For the span of the recording the ARKit session runs with `.sceneDepth` (the raw per-frame depth, not the smoothed variant) and autofocus off so the recorded intrinsics hold still, and each written movie frame's 256x192 depth and confidence maps go to the `depth` and `confidence` members (below). The LiDAR is handed back when the recording finishes. Streaming, the marker image, and the still kinds never use it. A device without LiDAR records video and pose only.
 
-In Stream mode a prompt asks the operator to point the camera at the origin marker until the editor reports the stream aligned. The app finds its ARKit source in the editor by base port over the client API, asks the editor to watch that source for the marker while the app is connected (`SetVideoSourceAlignmentWatch`), asks for the source's alignment once (`GetVideoSourceAlignment`), and then follows `MikanVideoSourceAlignmentEvent`, which the editor sends whenever the aligned, watching or marker visible flags change. The editor solves the alignment once it has seen the marker steadily, so the prompt clears without anyone at the PC and whatever screen the editor is on. While the editor's client API cannot be reached the prompt says so and can be dismissed.
+#### Live mesh
+
+While a Track Camera take records on a LiDAR device, the app fuses the take's depth into a mesh and draws it over the camera, so the operator sees the surface MikanXR's occlusion mesh build will make of the take and walks to fix a lumpy or missing side before stopping. It runs MikanXR's own fusion (`docs/reference/occlusion-mesh.md` and `docs/proposals/phone-live-fusion.md` there): the same flying pixel cull, confidence weights, depth range, truncated signed distance average, and marching cubes, on every third frame of the take as the editor fuses it, at the editor's tabletop or room preset. A replay of a real take through it matches the editor's build of that take to a median 0.5 mm. The volume is kept only in blocks of 8 x 8 x 8 voxels near the surfaces seen, at most 25,000 of them (100 MB), the farthest dropped first. Where nothing was seen the mesh stays open rather than closed the way the editor closes an object's unseen back, since a hole is what tells the operator where to walk.
+
+The mesh is extracted twice a second on a queue of its own, from a copy of the regions that changed, so fusion never waits on it. It draws as an opaque grey surface shaded by its facing to the camera, with back faces culled. It starts empty with each take and goes when the take ends. Nothing of it goes into the capture: the editor fuses its own mesh from the take. Frames with limited tracking are skipped.
 
 #### Captures panel
 
@@ -228,6 +235,10 @@ While MikanXR's ARKit debug channel is listening, `arkit send <command>` reaches
 | `captures list` | One line per capture: `<name> <kind> <bytes> <depth\|-> <interrupted\|->`, or `none` |
 | `captures upload <name>` | Queues that capture for upload and replies `queued <name>`; the outcome is logged to the editor |
 | `captures delete <name>` | Deletes the capture |
+| `fusion [status]` | The live fusion: `active`, `frames` integrated, `dropped`, `blocks`, `megabytes`, `regions`, `triangles`, and the last `integrateMs`, `copyMs` (the fusion queue's share of an extraction pass) and `extractMs` |
+| `fusion reset` | Empties the live volume |
+| `fusion replay <capture> [tabletop\|room]` | Fuses a stored Track Camera capture at the live cadence on its own queue, to measure what a take costs the phone; replies at once |
+| `fusion replay` | The replay's progress, or its result: frames, blocks, megabytes, integration and extraction times, regions, triangles |
 | `client [status]` | The editor client's state: `state`, `serverVersion`, `httpPort`, `endpoint`, `clientId`, `initialized`, `localAddress`, `pendingRequests`, `alignment`, and the return feed's `returnFeed`, `returnFeedPort`, `returnFeedPackets`, `returnFeedFrames` |
 
 ### Validating output with the test receiver
@@ -293,6 +304,8 @@ The iPhone **pushes** UDP to Mikan on a single RTP video stream; pose rides insi
 | `StreamingSession.swift` | Orchestrates capture → encode → packetize → send; the photo and movie primitives the flows record with; publishes status + stats |
 | `CaptureArchive.swift` | The capture archive: the ustar writer and reader for the accepted subset, and the `capture.json` manifest |
 | `CaptureFlow.swift` / `CaptureFlowSession.swift` | The step machine of each guided capture, and the session that drives it: working directory, shots, motion watch, packing |
+| `DepthObservation.swift` / `FusionVolume.swift` / `MarchingCubesTables.swift` | MikanXR's occlusion mesh fusion ported to a sparse block volume: one frame's depth with the editor's flying pixel cull and confidence weights, the truncated signed distance integration, and marching cubes with tables generated from the editor's. `tools/fusion_replay` fuses a recorded take with it on a Mac and measures the mesh against the editor's build of the same take |
+| `FusionWorker.swift` / `FusionOverlay.swift` / `FusionReplay.swift` | The live mesh: the queue that fuses a take's depth and extracts the changed regions, the SceneKit nodes that draw them, and the on-device replay of a stored capture |
 | `CameraMotionDetector.swift` | Pose-against-reference motion test for the still kinds |
 | `MovieRecorder.swift` / `PhotoCapture.swift` | AVAssetWriter H.264 recording and JPEG stills, each with a pose track |
 | `PoseTrack.swift` / `DepthTrack.swift` / `CaptureStore.swift` | The pose track and depth record formats, take naming, and listing the archives in Documents |
@@ -308,7 +321,7 @@ The iPhone **pushes** UDP to Mikan on a single RTP video stream; pose rides insi
 
 ## Testing
 
-Unit tests live in the `MikanARStreamerTests` target (H.264 encode, RTP packetization including pose-in-extension framing, the capture archive round trip, the capture flows and the motion detector, the pose track and depth records, movie recording, legacy take packing, the capture listing and upload addressing, the alignment poll). They run on the Simulator — no device required.
+Unit tests live in the `MikanARStreamerTests` target (H.264 encode, RTP packetization including pose-in-extension framing, the capture archive round trip, the capture flows and the motion detector, the pose track and depth records, movie recording, legacy take packing, the capture listing and upload addressing, the alignment poll, the depth fusion against MikanXR's own fusion test cases, and its regions). They run on the Simulator — no device required.
 
 ```bash
 xcodebuild test \

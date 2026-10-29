@@ -26,6 +26,10 @@ struct StatusBarView: View {
     let returnFeedActive: Bool
     let showingReturnFeed: Bool
     let onToggleReturnFeed: () -> Void
+    /// Takes fuse a live mesh, so it can be shown or hidden
+    var fusionActive = false
+    var showingMesh = false
+    var onToggleMesh: () -> Void = {}
     let onSettings: () -> Void
     let onCaptures: () -> Void
     let onSelectMode: (CaptureMode) -> Void
@@ -78,6 +82,16 @@ struct StatusBarView: View {
                     .foregroundStyle(showingReturnFeed ? Color.accentColor : Color.primary)
             }
             .accessibilityLabel(showingReturnFeed ? "Show the camera" : "Show the return feed")
+        }
+
+        if mode == .trackCamera && fusionActive {
+            // Shows or hides the live mesh over the camera. The fusion keeps
+            // running either way.
+            Button(action: onToggleMesh) {
+                Image(systemName: showingMesh ? "cube.fill" : "cube.transparent")
+                    .foregroundStyle(showingMesh ? Color.accentColor : Color.primary)
+            }
+            .accessibilityLabel(showingMesh ? "Hide mesh" : "Show mesh")
         }
 
         statusIndicator
