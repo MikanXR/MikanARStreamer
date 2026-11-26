@@ -138,7 +138,7 @@ enum SettingsDefault {
     /// Matches MikanXR's websocket API default port.
     static let websocketPort = 8080
     static let returnFeed = false
-    /// The conventional RTP port, and the compositor output's own default.
+    /// The conventional RTP port, and the default port of the editor's RTP output.
     static let returnFeedPort = 5004
     /// On, since the mesh shows what the editor's build will make of the
     /// take. Only a Track Camera take uses it, from the depth it records anyway.

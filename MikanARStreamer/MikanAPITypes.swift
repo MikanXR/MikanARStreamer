@@ -175,9 +175,11 @@ extension MikanVariant: Codable {
 
 // MARK: - Compositor return feed
 
-/// Asks the editor to send the compositor's RTP output to this device while the client is
-/// connected. `compositor_id` -1 means the scene's display compositor. The destination
-/// lives on the connection: it goes with the connection or with `enable` false.
+/// Asks the editor to send its return feed to this device while the client is connected.
+/// The feed is a stream of its own, H.264 at 720 lines and 4000 kbps, whatever the
+/// project's RTP outputs are set to. `compositor_id` -1 follows the current scene's
+/// compositor. The destination lives on the connection: it goes with the connection or
+/// with `enable` false.
 struct SetCompositorReturnFeed: MikanRequest {
     typealias Response = MikanEmptyResponse
     static let method = "SetCompositorReturnFeed"
