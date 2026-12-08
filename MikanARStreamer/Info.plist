@@ -18,10 +18,16 @@
 	<string>1.0</string>
 	<key>CFBundleVersion</key>
 	<string>1</string>
+	<key>UIRequiredDeviceCapabilities</key>
+	<array>
+		<string>arkit</string>
+	</array>
+	<!-- The app carries no encryption of its own: the stream, the client
+	     connection and the uploads are plain traffic on the local network. -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>NSCameraUsageDescription</key>
 	<string>Mikan AR Streamer uses the camera to capture video and track camera pose for augmented reality streaming.</string>
-	<key>NSMotionUsageDescription</key>
-	<string>Mikan AR Streamer uses device motion data to track camera pose for AR streaming.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>MikanARStreamer streams video to and uploads captures to MikanXR on your local network, and finds MikanXR on it.</string>
 	<key>NSBonjourServices</key>
