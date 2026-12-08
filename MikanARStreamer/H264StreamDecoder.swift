@@ -7,7 +7,8 @@ import Foundation
 /// format description; the picture NAL units of each access unit become one AVCC
 /// sample marked for immediate display, so nothing waits on a presentation clock.
 /// A parameter set change or a loss gap flushes the layer before the next keyframe.
-/// Main thread only, like the layer it drives.
+/// Main actor only, like the layer it drives.
+@MainActor
 final class H264StreamDecoder {
     let displayLayer = AVSampleBufferDisplayLayer()
 
@@ -23,9 +24,9 @@ final class H264StreamDecoder {
     private var pps: Data?
     private var formatDescription: CMVideoFormatDescription?
 
-    init() {
-        displayLayer.videoGravity = .resizeAspect
-    }
+    /// Nonisolated so an owner can make its decoder from a nonisolated initializer.
+    /// Nothing here touches the layer: the view that hosts it sets how it is shown.
+    nonisolated init() {}
 
     /// Drops the parameter sets and the queued pictures, for a new stream.
     func reset() {
@@ -112,7 +113,7 @@ final class H264StreamDecoder {
     // MARK: - Pure pieces
 
     /// The picture NAL units as one AVCC buffer: each unit behind its 4-byte big-endian length.
-    static func avccData(from nalUnits: [Data]) -> Data {
+    nonisolated static func avccData(from nalUnits: [Data]) -> Data {
         var data = Data()
         for nal in nalUnits {
             let length = UInt32(nal.count).bigEndian
@@ -122,7 +123,7 @@ final class H264StreamDecoder {
         return data
     }
 
-    static func makeFormatDescription(sps: Data, pps: Data) -> CMVideoFormatDescription? {
+    nonisolated static func makeFormatDescription(sps: Data, pps: Data) -> CMVideoFormatDescription? {
         var description: CMVideoFormatDescription?
         let status = sps.withUnsafeBytes { spsBytes -> OSStatus in
             pps.withUnsafeBytes { ppsBytes -> OSStatus in
@@ -145,7 +146,7 @@ final class H264StreamDecoder {
     }
 
     /// One sample holding the AVCC data, marked to display as soon as it is decoded.
-    static func makeSampleBuffer(avcc: Data, formatDescription: CMVideoFormatDescription) -> CMSampleBuffer? {
+    nonisolated static func makeSampleBuffer(avcc: Data, formatDescription: CMVideoFormatDescription) -> CMSampleBuffer? {
         var blockBuffer: CMBlockBuffer?
         let length = avcc.count
         guard CMBlockBufferCreateWithMemoryBlock(

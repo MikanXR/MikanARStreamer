@@ -25,6 +25,7 @@ final class ReturnFeedHostView: UIView {
         guard hosted !== displayLayer else { return }
         hosted?.removeFromSuperlayer()
         hosted = displayLayer
+        displayLayer.videoGravity = .resizeAspect
         displayLayer.frame = bounds
         layer.addSublayer(displayLayer)
     }
