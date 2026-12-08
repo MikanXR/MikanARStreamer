@@ -220,6 +220,8 @@ session.stop()
 
 ### Debug channel commands
 
+The debug channel exists in Debug builds only. A Release build, which is what goes to the App Store, compiles it out and dials nothing.
+
 While MikanXR's ARKit debug channel is listening, `arkit send <command>` reaches the running app and the reply comes back as plain `name value` lines:
 
 | Command | Effect |

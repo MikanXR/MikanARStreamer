@@ -13,7 +13,11 @@ public enum DebugLogLevel: String, Sendable {
     case fatal
 }
 
-/// Debug side channel to the MikanXR editor.
+#if DEBUG
+
+/// Debug side channel to the MikanXR editor. Debug builds only: a build for
+/// distribution gets the stand-in at the bottom of this file, which dials
+/// nothing and answers nothing.
 ///
 /// This app is the client and dials out, because it already knows the editor's
 /// host from the streaming config while the editor cannot learn this device's
@@ -322,3 +326,28 @@ public final class DebugChannel: @unchecked Sendable {
         return raw.replacingOccurrences(of: " ", with: "-")
     }
 }
+
+#else
+
+/// Stand-in for the debug channel in a build for distribution. It keeps the
+/// call sites unconditional while the app opens no connection to the editor,
+/// relays no diagnostics and drops every command handler it is handed, so
+/// nothing outside the device can inspect or drive a shipped app.
+public final class DebugChannel: Sendable {
+
+    public typealias CommandHandler = @Sendable (String) -> [String]
+
+    public static let shared = DebugChannel()
+
+    private init() {}
+
+    public func start(host: String) {}
+
+    public func stop() {}
+
+    public func registerCommand(_ name: String, _ handler: @escaping CommandHandler) {}
+
+    public func log(_ level: DebugLogLevel, _ message: String) {}
+}
+
+#endif
