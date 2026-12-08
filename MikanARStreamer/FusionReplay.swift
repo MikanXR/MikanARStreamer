@@ -12,7 +12,7 @@ import simd
 final class FusionReplay: @unchecked Sendable {
     static let shared = FusionReplay()
 
-    private let queue = DispatchQueue(label: "com.mikan.ARStreamer.FusionReplay", qos: .utility)
+    private let queue = DispatchQueue(label: "com.mikanxr.mikanarstreamer.FusionReplay", qos: .utility)
     private let state = OSAllocatedUnfairLock(initialState: [String]())
 
     /// The running replay's progress, or the last one's result

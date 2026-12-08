@@ -107,7 +107,7 @@ public final class UDPStreamer: @unchecked Sendable {
         self.host = host
         self.port = port
         self._queue = DispatchQueue(
-            label: "com.mikan.ARStreamer.UDP.\(port)",
+            label: "com.mikanxr.mikanarstreamer.UDP.\(port)",
             target: .global(qos: .userInitiated)
         )
     }

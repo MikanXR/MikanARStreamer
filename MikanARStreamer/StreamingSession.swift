@@ -182,14 +182,14 @@ public final class StreamingSession: ObservableObject, @unchecked Sendable {
     }
 
     /// Serial queue for recomputing aggregate status after a streamer state change.
-    private let _statusQueue = DispatchQueue(label: "com.mikan.ARStreamer.SessionStatus")
+    private let _statusQueue = DispatchQueue(label: "com.mikanxr.mikanarstreamer.SessionStatus")
 
     /// Serial queue for per-frame processing (pose send). Keeps that work off ARKit's
     /// capture-delegate thread — blocking there throttles world tracking (ARKit's
     /// "resource constraints" warning). Frames are dropped rather than queued when
     /// this is busy (see `enqueueFrame`), so at most one frame's ARKit-owned pixel
     /// buffers are retained past the delegate callback.
-    private let _frameQueue = DispatchQueue(label: "com.mikan.ARStreamer.FrameProcessing", qos: .userInitiated)
+    private let _frameQueue = DispatchQueue(label: "com.mikanxr.mikanarstreamer.FrameProcessing", qos: .userInitiated)
 
     // `_framesCaptured`/`_framesEncoded`/`_encoderInitialized`/`_config` below are
     // written from at least three different threads (`_frameQueue` via

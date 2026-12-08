@@ -63,8 +63,8 @@ final class FusionWorker: @unchecked Sendable {
     static let regionSide: Int32 = 4
     static let extractInterval: CFAbsoluteTime = 0.5
 
-    private let queue = DispatchQueue(label: "com.mikan.ARStreamer.Fusion", qos: .utility)
-    private let extractQueue = DispatchQueue(label: "com.mikan.ARStreamer.FusionExtract", qos: .utility)
+    private let queue = DispatchQueue(label: "com.mikanxr.mikanarstreamer.Fusion", qos: .utility)
+    private let extractQueue = DispatchQueue(label: "com.mikanxr.mikanarstreamer.FusionExtract", qos: .utility)
 
     private struct Shared {
         var busy = false

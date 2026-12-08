@@ -25,7 +25,7 @@ final class ArchiveMemberResourceLoader: NSObject, AVAssetResourceLoaderDelegate
     private let dataOffset: UInt64
     private let length: UInt64
     private let contentType: String
-    private let queue = DispatchQueue(label: "com.mikan.ARStreamer.CapturePreview")
+    private let queue = DispatchQueue(label: "com.mikanxr.mikanarstreamer.CapturePreview")
 
     init(archiveURL: URL, member: CaptureArchiveMember, contentType: String = AVFileType.mp4.rawValue) throws {
         handle = try FileHandle(forReadingFrom: archiveURL)

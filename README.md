@@ -129,7 +129,7 @@ xcodebuild ... DEVELOPMENT_TEAM=YOUR_TEAM_ID
 xcodebuild ... CODE_SIGNING_ALLOWED=NO
 ```
 
-Bundle identifier: `com.mikan.ARStreamer`.
+Bundle identifier: `com.mikanxr.mikanarstreamer`.
 
 ---
 
@@ -168,7 +168,7 @@ The photo-stack button in the control bar opens **Captures**, a list of every ar
 
 Upload POSTs the archive to MikanXR's HTTP server at `/assets/upload`, one capture per request into the project's `captures` folder, streamed from disk at this end and to disk at the editor's. Set the destination with the **MikanXR HTTP Port** setting (`8090` by default) and the existing host field, and turn on **Allow connections from other machines** in the editor's HTTP Triggers panel, otherwise the server only answers the loopback address.
 
-As a fallback the files are visible in the Files app and Finder (file sharing is enabled), and `xcrun devicectl device copy from --domain-type appDataContainer --domain-identifier com.mikan.ARStreamer --source Documents/<name>` pulls one from a script.
+As a fallback the files are visible in the Files app and Finder (file sharing is enabled), and `xcrun devicectl device copy from --domain-type appDataContainer --domain-identifier com.mikanxr.mikanarstreamer --source Documents/<name>` pulls one from a script.
 
 Once a capture is in a MikanXR project's `captures` folder, point a File Video Source at it. The editor's Align Camera flow then samples the marker image.
 

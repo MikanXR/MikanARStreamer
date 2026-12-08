@@ -11,7 +11,7 @@ import UIKit
 ///
 ///     python tools/automate.py "arkit send screenshot"
 ///     xcrun devicectl device copy from --device <id> \
-///       --domain-type appDataContainer --domain-identifier com.mikan.ARStreamer \
+///       --domain-type appDataContainer --domain-identifier com.mikanxr.mikanarstreamer \
 ///       --source Documents/<name>.png --destination <local path>
 ///
 /// The image travels as a file rather than as base64 over the channel itself,

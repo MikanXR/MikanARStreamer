@@ -117,7 +117,7 @@ public final class H264Encoder: @unchecked Sendable {
 
     public init() {
         self._queue = DispatchQueue(
-            label: "com.mikan.ARStreamer.H264Encoder",
+            label: "com.mikanxr.mikanarstreamer.H264Encoder",
             target: .global(qos: .userInitiated)
         )
     }

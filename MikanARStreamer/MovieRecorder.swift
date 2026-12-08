@@ -47,7 +47,7 @@ final class MovieRecorder: @unchecked Sendable {
 
     init() {
         queue = DispatchQueue(
-            label: "com.mikan.ARStreamer.MovieRecorder",
+            label: "com.mikanxr.mikanarstreamer.MovieRecorder",
             target: .global(qos: .userInitiated)
         )
     }

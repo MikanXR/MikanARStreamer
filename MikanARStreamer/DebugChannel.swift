@@ -49,7 +49,7 @@ public final class DebugChannel: @unchecked Sendable {
 
     // All mutable state below is confined to this queue. NWConnection callbacks
     // are delivered here too, because the connection is started on it.
-    private let _queue = DispatchQueue(label: "com.mikan.ARStreamer.DebugChannel")
+    private let _queue = DispatchQueue(label: "com.mikanxr.mikanarstreamer.DebugChannel")
 
     private var _connection: NWConnection?
     private var _host: String = ""
