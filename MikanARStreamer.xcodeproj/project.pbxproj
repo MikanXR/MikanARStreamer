@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A1000196 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A1000006 /* Assets.xcassets */; };
 		A1000101 /* MikanARStreamerApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000001 /* MikanARStreamerApp.swift */; };
 		A1000102 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000002 /* ContentView.swift */; };
 		A1000103 /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000003 /* AppState.swift */; };
@@ -367,6 +368,7 @@
 			buildPhases = (
 				A1000201 /* Sources */,
 				A1000200 /* Frameworks */,
+				A1000202 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -430,6 +432,17 @@
 			);
 		};
 /* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		A1000202 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A1000196 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		A1000201 /* Sources */ = {
